@@ -38,6 +38,7 @@ import { ThemeToggle } from "./ThemeToggle";
 
 interface ProjectModeProps {
   mapId: string;
+  initialNodeId?: string;
   eventTick: number;
   onExit: () => void;
   theme: Theme;
@@ -51,6 +52,7 @@ interface ToastState {
 
 export function ProjectMode({
   mapId,
+  initialNodeId,
   eventTick,
   onExit,
   theme,
@@ -66,6 +68,7 @@ export function ProjectMode({
   const [linkSourceId, setLinkSourceId] = useState<string | null>(null);
   const [pendingLink, setPendingLink] = useState<{ from: string; to: string } | null>(null);
   const editorFlushRef = useRef<(() => Promise<boolean>) | null>(null);
+  const initialSelectionHandledRef = useRef(false);
   const exitInFlightRef = useRef(false);
   const linkCreatingRef = useRef(false);
   const [isWideViewport, setIsWideViewport] = useState(window.innerWidth > 720);
@@ -174,6 +177,16 @@ export function ProjectMode({
     setLinkSourceId(null);
     setPendingLink(null);
   }, []);
+
+  useEffect(() => {
+    if (!mapData || initialSelectionHandledRef.current) return;
+    initialSelectionHandledRef.current = true;
+    if (!initialNodeId) return;
+    const target = mapData.nodes.find(
+      (node) => node.id === initialNodeId && node.status !== "rejected",
+    );
+    if (target) selectNode(target.id);
+  }, [mapData, initialNodeId, selectNode]);
 
   const registerEditorFlush = useCallback(
     (flush: (() => Promise<boolean>) | null) => {

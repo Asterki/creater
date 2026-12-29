@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
 import { Home } from "./components/Home";
 import { SettingsPage } from "./components/SettingsPage";
+import { QuestionsPage } from "./components/QuestionsPage";
 import { ProjectMode } from "./components/ProjectMode";
 import { applyTheme, getInitialTheme, type Theme } from "./theme";
 
 interface ActiveProject {
   mapId: string;
+  focusNodeId?: string;
 }
+
+type AppView = "home" | "settings" | "questions";
 
 export default function App() {
   const [active, setActive] = useState<ActiveProject | null>(null);
   const [eventTick, setEventTick] = useState(0);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [view, setView] = useState<AppView>("home");
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
 
   useEffect(() => {
@@ -32,9 +36,9 @@ export default function App() {
     };
   }, []);
 
-  const openMap = useCallback((mapId: string) => {
+  const openMap = useCallback((mapId: string, focusNodeId?: string) => {
     window.history.pushState({ createrProject: true }, "");
-    setActive({ mapId });
+    setActive({ mapId, focusNodeId });
   }, []);
 
   const exitMap = useCallback(() => {
@@ -50,6 +54,7 @@ export default function App() {
       <ProjectMode
         key={active.mapId}
         mapId={active.mapId}
+        initialNodeId={active.focusNodeId}
         eventTick={eventTick}
         onExit={exitMap}
         theme={theme}
@@ -58,12 +63,21 @@ export default function App() {
     );
   }
 
-  if (settingsOpen) {
+  if (view === "settings") {
     return (
       <SettingsPage
         theme={theme}
         onToggleTheme={toggleTheme}
-        onBack={() => setSettingsOpen(false)}
+        onBack={() => setView("home")}
+      />
+    );
+  }
+
+  if (view === "questions") {
+    return (
+      <QuestionsPage
+        onBack={() => setView("home")}
+        onOpenQuestion={openMap}
       />
     );
   }
@@ -72,7 +86,8 @@ export default function App() {
     <Home
       eventTick={eventTick}
       onOpenMap={openMap}
-      onOpenSettings={() => setSettingsOpen(true)}
+      onOpenSettings={() => setView("settings")}
+      onOpenQuestions={() => setView("questions")}
       theme={theme}
       onToggleTheme={toggleTheme}
     />

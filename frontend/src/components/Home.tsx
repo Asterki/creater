@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { ArrowRight, ChevronDown, LoaderCircle, Plus, Settings } from "lucide-react";
+import { ArrowRight, ChevronDown, CircleHelp, LoaderCircle, Plus, Settings } from "lucide-react";
 import { api, errorMessage } from "../api";
 import { deriveTitle, formatDate } from "../lib/format";
 import type { Theme } from "../theme";
@@ -73,11 +73,19 @@ interface HomeProps {
   eventTick: number;
   onOpenMap: (mapId: string) => void;
   onOpenSettings: () => void;
+  onOpenQuestions: () => void;
   theme: Theme;
   onToggleTheme: () => void;
 }
 
-export function Home({ eventTick, onOpenMap, onOpenSettings, theme, onToggleTheme }: HomeProps) {
+export function Home({
+  eventTick,
+  onOpenMap,
+  onOpenSettings,
+  onOpenQuestions,
+  theme,
+  onToggleTheme,
+}: HomeProps) {
   const [maps, setMaps] = useState<MapSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -160,6 +168,10 @@ export function Home({ eventTick, onOpenMap, onOpenSettings, theme, onToggleThem
           <h1 className="home-brand-name">Creater</h1>
         </div>
         <div className="home-topbar-actions">
+          <button type="button" className="button secondary small" onClick={onOpenQuestions}>
+            <CircleHelp size={15} />
+            Questions
+          </button>
           <button type="button" className="button secondary small" onClick={onOpenSettings}>
             <Settings size={15} />
             Settings

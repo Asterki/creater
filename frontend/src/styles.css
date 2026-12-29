@@ -3027,3 +3027,70 @@ select {
   font-size: 13px;
   color: var(--on-surface-muted);
 }
+
+/* ---------- Questions ---------- */
+
+.questions-heading-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.questions-heading-row .settings-section-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.question-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 14px 16px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  transition: background-color 140ms ease;
+}
+
+.question-row:hover {
+  background: var(--canvas-subtle);
+}
+
+.question-row-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.question-row-map {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--on-surface-faint);
+  overflow-wrap: anywhere;
+}
+
+.question-row-title {
+  font-family: var(--font);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.question-row-snippet {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--on-surface-muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.questions-empty {
+  font-size: 13px;
+  color: var(--on-surface-muted);
+}

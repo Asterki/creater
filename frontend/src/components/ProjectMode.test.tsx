@@ -26,16 +26,18 @@ vi.mock("../api", () => ({
 vi.mock("./GraphCanvas", () => ({
   GraphCanvas: ({
     nodes,
+    selectedId,
     onSelect,
     onLinkTarget,
     linkSourceId,
   }: {
     nodes: { id: string }[];
+    selectedId?: string | null;
     onSelect: (id: string | null) => void;
     onLinkTarget?: (id: string) => void;
     linkSourceId?: string | null;
   }) => (
-    <div>
+    <div data-testid="graph-canvas" data-selected-id={selectedId ?? ""}>
       {nodes.map((node) => (
         <button key={node.id} onClick={() => (linkSourceId ? onLinkTarget?.(node.id) : onSelect(node.id))}>
           select {node.id}
@@ -47,21 +49,23 @@ vi.mock("./GraphCanvas", () => ({
 
 vi.mock("./SidePanel", () => ({
   SidePanel: ({
+    nodeId,
     node,
     onStartLink,
     onEditNote,
     onThinkingMove,
   }: {
+    nodeId: string;
     node: NodeRecord | null;
     onStartLink: (id: string) => void;
     onEditNote: (id: string) => void;
     onThinkingMove: (moveId: string) => void;
   }) => (
-    <>
+    <div data-testid="side-panel" data-node-id={nodeId}>
       <button onClick={() => onStartLink("n-root")}>start link</button>
       <button onClick={() => onEditNote("n-root")}>edit note</button>
       {node && <button onClick={() => onThinkingMove("expand")}>node expand</button>}
-    </>
+    </div>
   ),
 }));
 
@@ -433,5 +437,80 @@ describe("ProjectMode exit guard", () => {
     expect(exitSpy).not.toHaveBeenCalled();
     expect(pushSpy).toHaveBeenCalledWith({ createrProject: true }, "");
     pushSpy.mockRestore();
+  });
+});
+
+describe("ProjectMode initial node selection", () => {
+  beforeEach(() => {
+    vi.mocked(api.getMap).mockReset().mockResolvedValue(structuredClone(map));
+    vi.mocked(api.getNode).mockReset().mockResolvedValue(rootRecord);
+  });
+
+  function renderProject(initialNodeId?: string) {
+    return render(
+      <ProjectMode
+        mapId="map"
+        eventTick={0}
+        initialNodeId={initialNodeId}
+        onExit={vi.fn()}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+  }
+
+  it("selects an existing initial node after the map loads", async () => {
+    renderProject("n-child");
+
+    await waitFor(() =>
+      expect(screen.getByTestId("graph-canvas")).toHaveAttribute("data-selected-id", "n-child"),
+    );
+    expect(screen.getByTestId("side-panel")).toHaveAttribute("data-node-id", "n-child");
+    expect(api.getNode).toHaveBeenCalledWith("n-child");
+  });
+
+  it("leaves selection empty without error for an unknown initial node", async () => {
+    renderProject("n-missing");
+
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    expect(screen.getByTestId("graph-canvas")).toHaveAttribute("data-selected-id", "");
+    expect(screen.queryByTestId("side-panel")).not.toBeInTheDocument();
+    expect(api.getNode).not.toHaveBeenCalled();
+  });
+
+  it("does not select a rejected initial node", async () => {
+    vi.mocked(api.getMap).mockResolvedValue(
+      structuredClone({ ...map, nodes: [{ ...child, status: "rejected" as const }] }),
+    );
+    renderProject("n-child");
+
+    await waitFor(() => expect(screen.getByText("select n-child")).toBeInTheDocument());
+    expect(screen.queryByTestId("side-panel")).not.toBeInTheDocument();
+    expect(api.getNode).not.toHaveBeenCalled();
+  });
+
+  it("does not reselect the initial node when the map refreshes", async () => {
+    const { rerender } = renderProject("n-child");
+    await waitFor(() =>
+      expect(screen.getByTestId("side-panel")).toHaveAttribute("data-node-id", "n-child"),
+    );
+
+    fireEvent.click(screen.getByText("select n-root"));
+    await waitFor(() =>
+      expect(screen.getByTestId("side-panel")).toHaveAttribute("data-node-id", "n-root"),
+    );
+
+    rerender(
+      <ProjectMode
+        mapId="map"
+        eventTick={1}
+        initialNodeId="n-child"
+        onExit={vi.fn()}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(api.getMap).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("side-panel")).toHaveAttribute("data-node-id", "n-root");
   });
 });

@@ -26,16 +26,18 @@ const created: MapRecord = {
 function renderHome() {
   const onOpenMap = vi.fn();
   const onOpenSettings = vi.fn();
+  const onOpenQuestions = vi.fn();
   render(
     <Home
       eventTick={0}
       onOpenMap={onOpenMap}
       onOpenSettings={onOpenSettings}
+      onOpenQuestions={onOpenQuestions}
       theme="dark"
       onToggleTheme={vi.fn()}
     />,
   );
-  return { onOpenMap, onOpenSettings };
+  return { onOpenMap, onOpenSettings, onOpenQuestions };
 }
 
 describe("Home map creation", () => {
@@ -154,5 +156,18 @@ describe("Home settings", () => {
     await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
     fireEvent.click(screen.getByRole("button", { name: /settings/i }));
     expect(onOpenSettings).toHaveBeenCalled();
+  });
+});
+
+describe("Home questions", () => {
+  beforeEach(() => {
+    vi.mocked(api.listMaps).mockReset().mockResolvedValue([]);
+  });
+
+  it("opens the global questions page from the landing header", async () => {
+    const { onOpenQuestions } = renderHome();
+    await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: /questions/i }));
+    expect(onOpenQuestions).toHaveBeenCalled();
   });
 });
