@@ -1913,3 +1913,138 @@ select {
     font-size: 16px;
   }
 }
+
+/* ---------- Full-page note editor ---------- */
+
+.note-editor-page {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  background: var(--canvas);
+}
+
+.note-editor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 16px;
+  background: var(--canvas-subtle);
+  border-bottom: 1px solid var(--border);
+  flex: 0 0 auto;
+}
+
+.note-editor-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--on-surface);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.note-editor-back:hover {
+  background: var(--surface-variant);
+}
+
+.note-editor-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.note-editor-save {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--on-surface-faint);
+}
+
+.note-editor-save-error {
+  color: var(--danger);
+}
+
+.note-editor-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 20px clamp(16px, 4vw, 32px) 28px;
+}
+
+.note-editor-title input {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.note-editor-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.note-editor-mode {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.button.secondary.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.note-editor-frame {
+  flex: 1 1 auto;
+  min-height: 260px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--surface-raised);
+}
+
+.note-editor-frame:focus-within {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.note-editor-preview {
+  flex: 1 1 auto;
+  min-height: 260px;
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+}
+
+.note-preview {
+  cursor: pointer;
+}
+
+.note-preview:hover {
+  border-color: var(--border-strong);
+}
+
+@media (max-width: 720px) {
+  .note-editor-header {
+    padding: 8px 10px;
+  }
+
+  .note-editor-body {
+    padding: 14px 12px 20px;
+  }
+}

@@ -8,6 +8,7 @@ interface MarkdownEditorProps {
   value: string;
   onChange: (value: string) => void;
   ariaLabel?: string;
+  autoFocus?: boolean;
 }
 
 const editorTheme = EditorView.theme({
@@ -52,7 +53,12 @@ const editorTheme = EditorView.theme({
   },
 });
 
-export function MarkdownEditor({ value, onChange, ariaLabel = "Markdown note" }: MarkdownEditorProps) {
+export function MarkdownEditor({
+  value,
+  onChange,
+  ariaLabel = "Markdown note",
+  autoFocus = false,
+}: MarkdownEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -79,6 +85,7 @@ export function MarkdownEditor({ value, onChange, ariaLabel = "Markdown note" }:
       }),
     });
     viewRef.current = view;
+    if (autoFocus) view.focus();
     return () => {
       view.destroy();
       viewRef.current = null;

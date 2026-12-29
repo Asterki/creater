@@ -12,6 +12,7 @@ import type { Theme } from "../theme";
 import { MAP_STATUSES, type MapRecord, type MapStatus, type NodeRecord } from "../types";
 import { ConfirmDialog } from "./Dialog";
 import { GraphCanvas } from "./GraphCanvas";
+import { NoteEditorPage } from "./NoteEditorPage";
 import { PackageDialog } from "./PackageDialog";
 import { SidePanel } from "./SidePanel";
 import { ThemeToggle } from "./ThemeToggle";
@@ -44,6 +45,7 @@ export function ProjectMode({
   const [localTick, setLocalTick] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [nodeDetail, setNodeDetail] = useState<NodeRecord | null>(null);
+  const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [graveyard, setGraveyard] = useState(false);
   const [bannerVisible, setBannerVisible] = useState(showSeedBanner);
   const [confirmExit, setConfirmExit] = useState(false);
@@ -294,6 +296,18 @@ export function ProjectMode({
                 node={nodeDetail}
                 onClose={() => selectNode(null)}
                 onSelectNode={selectNode}
+                onEditNote={(nodeId) => setEditingNodeId(nodeId)}
+                onChanged={refresh}
+                onError={(message) => showToast(message, "error")}
+              />
+            )}
+            {editingNodeId && nodeDetail?.id === editingNodeId && (
+              <NoteEditorPage
+                node={nodeDetail}
+                onClose={() => {
+                  setEditingNodeId(null);
+                  refresh();
+                }}
                 onChanged={refresh}
                 onError={(message) => showToast(message, "error")}
               />

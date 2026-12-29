@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 import {
   Ban,
   Check,
@@ -6,7 +6,6 @@ import {
   Pause,
   Pencil,
   Plus,
-  Save,
   Trash2,
   Unlink,
   X,
@@ -22,7 +21,6 @@ import {
   type NodeStatus,
   type NodeType,
 } from "../types";
-import { MarkdownEditor } from "./MarkdownEditor";
 import { MarkdownView } from "./MarkdownView";
 import { NodeTypeIcon } from "./NodeTypeIcon";
 
@@ -32,6 +30,7 @@ interface SidePanelProps {
   node: NodeRecord | null;
   onClose: () => void;
   onSelectNode: (nodeId: string | null) => void;
+  onEditNote: (nodeId: string) => void;
   onChanged: () => void;
   onError: (message: string) => void;
 }
@@ -42,13 +41,10 @@ export function SidePanel({
   node,
   onClose,
   onSelectNode,
+  onEditNote,
   onChanged,
   onError,
 }: SidePanelProps) {
-  const [base, setBase] = useState<{ title: string; body: string } | null>(null);
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,21 +61,6 @@ export function SidePanel({
   const [rejectReason, setRejectReason] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  useEffect(() => {
-    if (!node) return;
-    if (!base) {
-      setTitle(node.title);
-      setBody(node.body);
-      setBase({ title: node.title, body: node.body });
-      return;
-    }
-    const clean = title === base.title && body === base.body;
-    if (!editing && clean && (node.title !== base.title || node.body !== base.body)) {
-      setTitle(node.title);
-      setBody(node.body);
-      setBase({ title: node.title, body: node.body });
-    }
-  }, [node, base, title, body, editing]);
 
   const nodesById = useMemo(() => new Map(map.nodes.map((item) => [item.id, item])), [map.nodes]);
   const parentNode = node?.parent ? nodesById.get(node.parent) : undefined;
@@ -116,26 +97,6 @@ export function SidePanel({
     } finally {
       setBusy(false);
     }
-  }
-
-  function handleSave() {
-    if (!node) return;
-    if (!title.trim()) {
-      setError("Title must not be empty.");
-      return;
-    }
-    run(async () => {
-      const updated = await api.patchNode(node.id, {
-        title: title.trim(),
-        body,
-        draft: false,
-      });
-      setTitle(updated.title);
-      setBody(updated.body);
-      setBase({ title: updated.title, body: updated.body });
-      setEditing(false);
-      onChanged();
-    }, "Could not save note").catch(() => undefined);
   }
 
   function handleTypeChange(nextType: NodeType) {
@@ -197,9 +158,6 @@ export function SidePanel({
         updated = await api.patchNode(node.id, { draft: false });
       }
       setAnswer("");
-      setTitle(updated.title);
-      setBody(updated.body);
-      setBase({ title: updated.title, body: updated.body });
       onChanged();
     }, "Could not answer question").catch(() => undefined);
   }
@@ -295,20 +253,7 @@ export function SidePanel({
           )}
 
           <section className="panel-section title-section">
-            {editing ? (
-              <label className="field">
-                <span className="field-label">Title</span>
-                <input
-                  className="node-title-input"
-                  value={title}
-                  onChange={(event) => setTitle(event.target.value)}
-                  maxLength={200}
-                  autoFocus
-                />
-              </label>
-            ) : (
-              <h2 className="panel-title">{title}</h2>
-            )}
+            <h2 className="panel-title">{node.title}</h2>
             <div className="node-id" title="Node id">
               {node.id}
             </div>
@@ -317,50 +262,21 @@ export function SidePanel({
           <section className="panel-section">
             <div className="panel-section-head">
               <h3>Note</h3>
-              {editing ? (
-                <div className="panel-inline-actions">
-                  <button
-                    className="button secondary small"
-                    onClick={() => {
-                      if (base) {
-                        setTitle(base.title);
-                        setBody(base.body);
-                      }
-                      setEditing(false);
-                      setError(null);
-                    }}
-                    disabled={busy}
-                  >
-                    Cancel
-                  </button>
-                  <button className="button primary small" onClick={handleSave} disabled={busy}>
-                    <Save size={14} /> {busy ? "Saving…" : "Save changes"}
-                  </button>
-                </div>
-              ) : (
-                <button
-                  className="button secondary small"
-                  onClick={() => {
-                    setEditing(true);
-                    setError(null);
-                  }}
-                >
-                  <Pencil size={14} /> Edit note
-                </button>
-              )}
+              <button
+                className="button secondary small"
+                onClick={() => onEditNote(node.id)}
+              >
+                <Pencil size={14} /> Edit note
+              </button>
             </div>
-            {editing ? (
-              <div className="editor-frame">
-                <MarkdownEditor value={body} onChange={setBody} ariaLabel={`Markdown note for ${node.title}`} />
-              </div>
-            ) : (
-              <div className="markdown-frame">
-                <MarkdownView source={body} />
-              </div>
-            )}
-            {editing && node.draft && (
-              <p className="form-hint">Saving will clear this node's draft mark.</p>
-            )}
+            <div
+              className="markdown-frame note-preview"
+              onClick={() => onEditNote(node.id)}
+              title="Edit note"
+            >
+              <MarkdownView source={node.body} />
+            </div>
+            {node.draft && <p className="form-hint">Draft — saving the note clears the draft mark.</p>}
           </section>
 
           <section className="panel-section">
