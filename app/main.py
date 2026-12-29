@@ -131,8 +131,8 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
         return StreamingResponse(event_stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 
     @app.post("/api/maps/{map_id}/package")
-    async def package_not_implemented(map_id: str):
-        return JSONResponse({"error": "not implemented until M4"}, status_code=501)
+    async def package_map(map_id: str):
+        return store.compile_package(map_id)
 
     app.mount("/mcp", mcp.streamable_http_app())
     if (FRONTEND_DIST / "assets").is_dir():

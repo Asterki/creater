@@ -23,6 +23,7 @@ LINK_RELS = {"leads-to", "depends-on", "blocks", "supports", "answers", "source-
 BASE36 = string.digits + string.ascii_lowercase
 
 MAP_KEYS = ("id", "title", "status", "created", "updated", "tags")
+PACKAGE_KEYS = ("package", "title", "generated", "status")
 NODE_KEYS = (
     "id",
     "map",
@@ -118,6 +119,99 @@ def _summary(node: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _brief_section(body: str, names: set[str]) -> str:
+    lines = body.splitlines()
+    heading_re = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+    start = None
+    level = 0
+    for index, line in enumerate(lines):
+        match = heading_re.match(line)
+        if not match:
+            continue
+        title = re.sub(r"[*_:]+", "", match.group(2)).strip().lower()
+        if title in names:
+            start = index + 1
+            level = len(match.group(1))
+            break
+    if start is None:
+        return ""
+    collected: list[str] = []
+    for line in lines[start:]:
+        match = heading_re.match(line)
+        if match and len(match.group(1)) <= level:
+            break
+        collected.append(line)
+    return "\n".join(collected).strip()
+
+
+def _inline_summary(text: str) -> str:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for line in lines:
+        if re.match(r"^#{1,6}\s+", line):
+            continue
+        cleaned = re.sub(r"^(?:[-*+]|\d+\.)\s+", "", line)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        if cleaned:
+            return cleaned
+    for line in lines:
+        cleaned = re.sub(r"^#{1,6}\s+", "", line)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        if cleaned:
+            return cleaned
+    return ""
+
+
+def _acceptance_criteria(section: str) -> list[str]:
+    criteria: list[str] = []
+    for line in section.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        match = re.match(r"^(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?(.*)$", stripped)
+        text = match.group(1) if match else stripped
+        text = text.strip()
+        if text:
+            criteria.append(text)
+    return criteria
+
+
+def _package_tree_lines(nodes: list[dict[str, Any]], center_id: str) -> list[str]:
+    by_id = {node["id"]: node for node in nodes}
+    children: dict[str, list[dict[str, Any]]] = {}
+    for node in sorted(nodes, key=lambda item: item["id"]):
+        parent = node.get("parent")
+        if parent in by_id:
+            children.setdefault(parent, []).append(node)
+    lines: list[str] = []
+
+    def walk(node_id: str, depth: int) -> None:
+        node = by_id[node_id]
+        title = " ".join(str(node["title"]).split())
+        suffix = f" [{node['status']}]" if node["status"] != "active" else ""
+        lines.append(f"{'  ' * depth}- {title} ({node_id}){suffix}")
+        for child in children.get(node_id, []):
+            walk(child["id"], depth + 1)
+
+    walk(center_id, 0)
+    return lines
+
+
+def _package_link_lines(nodes: list[dict[str, Any]]) -> list[str]:
+    by_id = {node["id"]: node for node in nodes}
+    lines: list[str] = []
+    for node in sorted(nodes, key=lambda item: item["id"]):
+        for edge in sorted(node["edges"], key=lambda item: (item["rel"], item["to"])):
+            target = by_id.get(edge["to"])
+            if target is None:
+                continue
+            source_title = " ".join(str(node["title"]).split())
+            target_title = " ".join(str(target["title"]).split())
+            lines.append(
+                f"- {source_title} ({node['id']}) —{edge['rel']}→ {target_title} ({edge['to']})"
+            )
+    return lines
+
+
 class Store:
     def __init__(
         self,
@@ -128,6 +222,7 @@ class Store:
     ) -> None:
         self.root = Path(data_dir).expanduser().resolve()
         self.maps_dir = self.root / "maps"
+        self.packages_dir = self.root / "packages"
         self.maps_dir.mkdir(parents=True, exist_ok=True)
         self.git = git or GitLayer(self.root)
         self.event_callback = event_callback
@@ -545,6 +640,151 @@ class Store:
             self._record("update", map_id)
             self._emit("map_changed", map_id=map_id)
             return metadata
+
+    def compile_package(self, map_id: str) -> dict[str, Any]:
+        with self._lock:
+            metadata, map_body = self._read_map(map_id)
+            nodes = self._read_nodes(map_id)
+            self._validate_graph(map_id, nodes)
+            if metadata["status"] != "committed":
+                raise StoreError(
+                    f"map must be committed before packaging (current status: {metadata['status']})"
+                )
+            briefs = [node for node in nodes if node["type"] == "brief"]
+            if not briefs:
+                raise StoreError("map has no brief node to package")
+            brief = max(briefs, key=lambda node: (str(node.get("created") or ""), node["id"]))
+            by_id = {node["id"]: node for node in nodes}
+            children_by_parent: dict[str, list[dict[str, Any]]] = {}
+            for node in sorted(nodes, key=lambda item: item["id"]):
+                parent = node.get("parent")
+                if parent in by_id:
+                    children_by_parent.setdefault(parent, []).append(node)
+
+            pool: set[str] = {brief["id"]}
+            stack = list(children_by_parent.get(brief["id"], []))
+            while stack:
+                current = stack.pop()
+                if current["id"] in pool:
+                    continue
+                pool.add(current["id"])
+                stack.extend(children_by_parent.get(current["id"], []))
+            for edge in brief["edges"]:
+                if edge["to"] in by_id:
+                    pool.add(edge["to"])
+            for node in nodes:
+                if any(edge["to"] == brief["id"] for edge in node["edges"]):
+                    pool.add(node["id"])
+
+            ordered = sorted(nodes, key=lambda item: item["id"])
+            decisions = [
+                node
+                for node in ordered
+                if node["id"] in pool and node["type"] == "decision" and node["status"] != "rejected"
+            ]
+            parked_questions = [
+                node
+                for node in ordered
+                if node["id"] in pool and node["type"] == "question" and node["status"] == "parked"
+            ]
+            rejected = [
+                node for node in ordered if node["id"] in pool and node["status"] == "rejected"
+            ]
+            evidence = [
+                node
+                for node in ordered
+                if node["id"] in pool and node["type"] == "evidence" and node["status"] != "rejected"
+            ]
+
+            centers = [
+                node for node in ordered if node["type"] == "idea" and node["parent"] is None
+            ]
+            if not centers:
+                raise StoreError("map has no center idea node")
+            center_id = centers[0]["id"]
+
+            def clean_inline(value: str) -> str:
+                return " ".join(str(value).split())
+
+            goal = _brief_section(brief["body"], {"goal"}) or "_Not specified in the brief._"
+            scope = _brief_section(brief["body"], {"scope"}) or "_Not specified in the brief._"
+            acceptance_section = _brief_section(
+                brief["body"], {"acceptance criteria", "acceptance"}
+            )
+            criteria = _acceptance_criteria(acceptance_section)
+            acceptance_text = (
+                "\n".join(f"- [ ] {criterion}" for criterion in criteria)
+                if criteria
+                else "_None specified in the brief._"
+            )
+
+            decision_lines = [
+                f"- **{clean_inline(node['title'])}** — "
+                f"{_inline_summary(node['body']) or 'No rationale recorded.'} {node['id']}"
+                for node in decisions
+            ]
+            question_lines = [
+                f"- {clean_inline(node['title'])} {node['id']}" for node in parked_questions
+            ]
+            rejected_lines = [
+                f"- {clean_inline(node['title'])} — "
+                f"{clean_inline(node['rejected_reason'] or 'No reason recorded.')} {node['id']}"
+                for node in rejected
+            ]
+            evidence_lines = [
+                f"- {clean_inline(node['title'])} — "
+                f"{_inline_summary(node['body']) or 'No detail recorded.'} {node['id']}"
+                for node in evidence
+            ]
+
+            map_lines = _package_tree_lines(ordered, center_id)
+            link_lines = _package_link_lines(ordered)
+            map_section = "\n".join(map_lines)
+            map_section += "\n\nCross-links:\n" + (
+                "\n".join(link_lines) if link_lines else "- (none)"
+            )
+
+            detail_nodes = [brief, *decisions]
+            detail_parts = []
+            for node in detail_nodes:
+                body = str(node["body"]).strip() or "_No note._"
+                detail_parts.append(
+                    f"### {clean_inline(node['title'])} ({node['id']})\n\n{body}"
+                )
+            detail_section = "\n\n".join(detail_parts)
+
+            seed = map_body.partition("## Seed\n\n")[2]
+            if seed.endswith("\n"):
+                seed = seed[:-1]
+            seed_text = seed.strip() or "_No seed recorded._"
+
+            def bullet_section(lines: list[str]) -> str:
+                return "\n".join(lines) if lines else "_None._"
+
+            body = (
+                f"# {clean_inline(metadata['title'])}\n\n"
+                f"## Goal\n{goal}\n\n"
+                f"## Scope\n{scope}\n\n"
+                f"## Decisions\n{bullet_section(decision_lines)}\n\n"
+                f"## Open questions (parked)\n{bullet_section(question_lines)}\n\n"
+                f"## Rejected alternatives (do not re-propose)\n{bullet_section(rejected_lines)}\n\n"
+                f"## Evidence\n{bullet_section(evidence_lines)}\n\n"
+                f"## Acceptance criteria\n{acceptance_text}\n\n"
+                f"## Map\n{map_section}\n\n"
+                f"## Detail\n{detail_section}\n\n"
+                f"## Seed\n{seed_text}\n"
+            )
+            package_meta = {
+                "package": map_id,
+                "title": metadata["title"],
+                "generated": now(),
+                "status": "committed",
+            }
+            text = _render(package_meta, body, PACKAGE_KEYS)
+            path = self.packages_dir / f"{map_id}.md"
+            _atomic_write(path, text)
+            self._record("package", map_id)
+            return {"path": str(path), "text": text}
 
     def get_subtree(self, node_id: str, depth: int | None = None) -> dict[str, Any]:
         with self._lock:

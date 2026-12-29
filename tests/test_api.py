@@ -40,8 +40,9 @@ def test_rest_routes_and_ui_save(tmp_path):
         assert len(client.get("/api/maps").json()) == 1
         assert client.get(f"/api/maps/{map_id}").json()["nodes"]
         assert client.patch(f"/api/maps/{map_id}", json={"status": "parked"}).json()["status"] == "parked"
-        assert client.post(f"/api/maps/{map_id}/package").status_code == 501
-        assert client.post(f"/api/maps/{map_id}/package").json() == {"error": "not implemented until M4"}
+        package_error = client.post(f"/api/maps/{map_id}/package")
+        assert package_error.status_code == 400
+        assert "committed" in package_error.json()["error"]
         root = client.get("/")
         assert root.status_code == 200
         assert "<title>Creater</title>" in root.text

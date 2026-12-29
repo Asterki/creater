@@ -51,7 +51,7 @@ export const api = {
       body: JSON.stringify(changes),
     }),
   packageMap: (mapId: string) =>
-    request<{ text?: string; path?: string }>(`/api/maps/${encodeURIComponent(mapId)}/package`, {
+    request<{ path: string; text: string }>(`/api/maps/${encodeURIComponent(mapId)}/package`, {
       method: "POST",
     }),
   getNode: (nodeId: string) => request<NodeRecord>(`/api/nodes/${encodeURIComponent(nodeId)}`),

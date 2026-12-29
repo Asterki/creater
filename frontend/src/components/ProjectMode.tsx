@@ -11,6 +11,7 @@ import { api, errorMessage } from "../api";
 import { MAP_STATUSES, type MapRecord, type MapStatus, type NodeRecord } from "../types";
 import { ConfirmDialog } from "./Dialog";
 import { GraphCanvas } from "./GraphCanvas";
+import { PackageDialog } from "./PackageDialog";
 import { SidePanel } from "./SidePanel";
 
 interface ProjectModeProps {
@@ -36,6 +37,7 @@ export function ProjectMode({ mapId, showSeedBanner, eventTick, onExit }: Projec
   const [bannerVisible, setBannerVisible] = useState(showSeedBanner);
   const [confirmExit, setConfirmExit] = useState(false);
   const [packaging, setPackaging] = useState(false);
+  const [packageResult, setPackageResult] = useState<{ path: string; text: string } | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const allowPopRef = useRef(false);
 
@@ -150,7 +152,7 @@ export function ProjectMode({ mapId, showSeedBanner, eventTick, onExit }: Projec
     setPackaging(true);
     try {
       const result = await api.packageMap(mapId);
-      showToast(result.path ? `Package written to ${result.path}` : "Package generated.", "success");
+      setPackageResult(result);
     } catch (error) {
       showToast(`Could not package map: ${errorMessage(error)}`, "error");
     } finally {
@@ -300,6 +302,14 @@ export function ProjectMode({ mapId, showSeedBanner, eventTick, onExit }: Projec
           cancelLabel="Stay"
           onConfirm={confirmLeave}
           onCancel={() => setConfirmExit(false)}
+        />
+      )}
+
+      {packageResult && (
+        <PackageDialog
+          path={packageResult.path}
+          text={packageResult.text}
+          onClose={() => setPackageResult(null)}
         />
       )}
 

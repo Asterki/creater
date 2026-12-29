@@ -1681,6 +1681,48 @@ select {
   margin-top: 20px;
 }
 
+.package-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  max-height: min(88vh, 860px);
+}
+
+.package-path-row {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin-top: 12px;
+  min-width: 0;
+}
+
+.package-path {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-2);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 3px 7px;
+  overflow-wrap: anywhere;
+}
+
+.package-output {
+  flex: 1 1 auto;
+  min-height: 180px;
+  overflow: auto;
+  margin: 14px 0 0;
+  padding: 14px 16px;
+  border-radius: 9px;
+  background: #14211b;
+  color: #e8efe9;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .toast {
   position: fixed;
   left: 50%;
