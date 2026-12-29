@@ -661,7 +661,7 @@ class Store:
                     snapshot, _, _, _ = self._validate_snapshot_payload(
                         map_id, snapshot_id, payload
                     )
-                except (OSError, json.JSONDecodeError, UnicodeDecodeError, StoreError):
+                except (OSError, ValueError, StoreError):
                     continue
                 snapshots.append(snapshot)
             snapshots.sort(key=lambda item: _snapshot_sort_key(item["id"]), reverse=True)
@@ -676,7 +676,7 @@ class Store:
                 raise NotFound(f"snapshot not found: {snapshot_id}")
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+            except (OSError, ValueError) as exc:
                 raise StoreError(f"cannot read snapshot: {snapshot_id}") from exc
             _, metadata, seed, nodes = self._validate_snapshot_payload(
                 map_id, snapshot_id, payload

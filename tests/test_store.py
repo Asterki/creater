@@ -404,6 +404,21 @@ def test_snapshot_invalid_utf8_file_is_skipped_and_rejected(store, make_map):
         store.restore_snapshot(original["id"], "invalidutf8")
 
 
+def test_snapshot_malformed_json_value_is_skipped_and_rejected(store, make_map):
+    original, _ = make_map("Snapshot json value")
+    valid = store.create_snapshot(original["id"])
+    path = store.maps_dir / original["id"] / "snapshots" / "bigint.json"
+    path.write_bytes(
+        b'{"snapshot":{"id":"bigint","label":"x","created":"x","node_count":'
+        + b"9" * 5000
+        + b'},"map":{},"seed":"","nodes":[]}'
+    )
+
+    assert store.list_snapshots(original["id"]) == [valid]
+    with pytest.raises(StoreError):
+        store.restore_snapshot(original["id"], "bigint")
+
+
 def test_maps_with_snapshots_still_list_and_read_nodes(store, make_map):
     original, center = make_map("Snapshots visible")
     store.add_node(original["id"], "concept", "Child", parent=center["id"])
