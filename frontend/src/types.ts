@@ -77,6 +77,13 @@ export interface MapRecord extends Omit<MapSummary, "node_count"> {
   nodes: NodeSummary[];
 }
 
+export interface MapSnapshot {
+  id: string;
+  label: string;
+  created: string;
+  node_count: number;
+}
+
 export interface OpenQuestion {
   id: string;
   map_id: string;

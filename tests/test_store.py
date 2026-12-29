@@ -1,8 +1,9 @@
+import json
 import re
 
 import pytest
 
-from app.store import StoreError, slugify
+from app.store import NotFound, StoreError, slugify
 
 
 def test_slug_dedupe_and_node_id_rules(store):
@@ -244,3 +245,144 @@ def test_fork_map_validates_before_writing(store, make_map, monkeypatch):
         store.fork_map(original["id"])
     map_dirs = sorted(path.name for path in store.maps_dir.iterdir() if path.is_dir())
     assert map_dirs == [original["id"]]
+
+
+def test_snapshot_round_trip_restores_map_and_nodes(store, make_map, monkeypatch):
+    original, center = make_map("Snapshot Roadmap", "original seed")
+    store.update_map(
+        original["id"], {"status": "committed", "tags": ["product", "q1"], "outcome": "before"}
+    )
+    child = store.add_node(
+        original["id"], "concept", "Child", "child body", parent=center["id"],
+        draft=False, tags=["a"],
+    )
+    doomed = store.add_node(
+        original["id"], "concept", "Doomed", "doomed body", parent=center["id"]
+    )
+    store.link_nodes(child["id"], center["id"], "supports")
+    before = store.get_map(original["id"])
+    before_nodes = {node["id"]: store.get_node(node["id"]) for node in before["nodes"]}
+
+    snapshot = store.create_snapshot(original["id"], "  Before edits  ")
+
+    assert re.fullmatch(r"[A-Za-z0-9._-]+", snapshot["id"])
+    assert ".." not in snapshot["id"]
+    assert snapshot["label"] == "Before edits"
+    assert snapshot["created"]
+    assert snapshot["node_count"] == 3
+    snapshot_path = store.maps_dir / original["id"] / "snapshots" / f"{snapshot['id']}.json"
+    payload = json.loads(snapshot_path.read_text())
+    assert set(payload) == {"snapshot", "map", "seed", "nodes"}
+    assert payload["snapshot"] == snapshot
+    assert payload["map"]["id"] == original["id"]
+    assert payload["map"]["status"] == "committed"
+    assert payload["map"]["tags"] == ["product", "q1"]
+    assert payload["map"]["outcome"] == "before"
+    assert payload["seed"] == "original seed"
+    assert payload["nodes"] == list(before_nodes.values())
+
+    store.update_node(child["id"], {"title": "Changed child", "body": "changed"})
+    added = store.add_node(original["id"], "concept", "Added later", parent=center["id"])
+    store.delete_node(doomed["id"])
+    store.update_map(original["id"], {"status": "parked", "tags": ["changed"], "outcome": "after"})
+
+    fixed = "2030-01-01T00:00:00+00:00"
+    monkeypatch.setattr("app.store.now", lambda: fixed)
+    restored = store.restore_snapshot(original["id"], snapshot["id"])
+
+    assert restored["id"] == original["id"]
+    assert restored["title"] == "Snapshot Roadmap"
+    assert restored["status"] == "committed"
+    assert restored["tags"] == ["product", "q1"]
+    assert restored["outcome"] == "before"
+    assert restored["seed"] == "original seed"
+    assert restored["created"] == before["created"]
+    assert restored["updated"] == fixed
+    assert restored["nodes"] == before["nodes"]
+    for node_id, node in before_nodes.items():
+        assert store.get_node(node_id) == node
+    assert not (store.maps_dir / original["id"] / "nodes" / f"{added['id']}.md").exists()
+    assert (store.maps_dir / original["id"] / "nodes" / f"{doomed['id']}.md").exists()
+    assert snapshot_path.is_file()
+    assert store.list_snapshots(original["id"]) == [snapshot]
+
+
+def test_snapshot_labels_ids_listing_and_invalid_files(store, make_map, monkeypatch):
+    original, _ = make_map("Snapshot list")
+    assert store.list_snapshots(original["id"]) == []
+
+    monkeypatch.setattr("app.store._snapshot_timestamp", lambda: "20261229T120000000000Z")
+    first = store.create_snapshot(original["id"])
+    second = store.create_snapshot(original["id"], "   ")
+    assert first["label"] == "Checkpoint"
+    assert second["label"] == "Checkpoint"
+    assert first["id"] == "20261229T120000000000Z"
+    assert second["id"] == "20261229T120000000000Z-2"
+
+    third = store.create_snapshot(original["id"], "x" * 120)
+    assert third["label"] == "x" * 120
+    assert [item["id"] for item in store.list_snapshots(original["id"])] == [
+        third["id"], second["id"], first["id"],
+    ]
+    with pytest.raises(StoreError, match="120"):
+        store.create_snapshot(original["id"], "x" * 121)
+    with pytest.raises(StoreError, match="label"):
+        store.create_snapshot(original["id"], 12)
+
+    directory = store.maps_dir / original["id"] / "snapshots"
+    (directory / "broken.json").write_text("{not json")
+    (directory / "incomplete.json").write_text(
+        json.dumps({"snapshot": {"id": "incomplete"}})
+    )
+    (directory / "bad..id.json").write_text("{}")
+    valid = json.loads((directory / f"{first['id']}.json").read_text())
+    valid["snapshot"]["id"] = "mismatch"
+    (directory / "different.json").write_text(json.dumps(valid))
+    assert {item["id"] for item in store.list_snapshots(original["id"])} == {
+        first["id"], second["id"], third["id"],
+    }
+
+
+def test_snapshot_invalid_ids_and_restore_validation(store, make_map):
+    original, center = make_map("Snapshot errors")
+    snapshot = store.create_snapshot(original["id"])
+    for bad in ("../escape", "a/b", "bad..id", "", "missing"):
+        with pytest.raises(NotFound):
+            store.restore_snapshot(original["id"], bad)
+    with pytest.raises(NotFound):
+        store.list_snapshots("no-such-map")
+    with pytest.raises(NotFound):
+        store.create_snapshot("no-such-map")
+
+    child = store.add_node(original["id"], "concept", "Child", parent=center["id"])
+    before = store.get_map(original["id"])
+    path = store.maps_dir / original["id"] / "snapshots" / f"{snapshot['id']}.json"
+    original_payload = json.loads(path.read_text())
+
+    path.write_text("{broken")
+    with pytest.raises(StoreError):
+        store.restore_snapshot(original["id"], snapshot["id"])
+
+    bad_payload = json.loads(json.dumps(original_payload))
+    for node in bad_payload["nodes"]:
+        if node["type"] == "idea" and node["parent"] is None:
+            node["type"] = "concept"
+    path.write_text(json.dumps(bad_payload))
+    assert store.list_snapshots(original["id"]) == []
+    with pytest.raises(StoreError):
+        store.restore_snapshot(original["id"], snapshot["id"])
+    assert store.get_map(original["id"]) == before
+    assert store.get_node(child["id"])["id"] == child["id"]
+
+
+def test_maps_with_snapshots_still_list_and_read_nodes(store, make_map):
+    original, center = make_map("Snapshots visible")
+    store.add_node(original["id"], "concept", "Child", parent=center["id"])
+    snapshot = store.create_snapshot(original["id"])
+    listed = store.list_maps()
+    assert len(listed) == 1
+    assert listed[0]["id"] == original["id"]
+    assert listed[0]["node_count"] == 2
+    assert len(store.get_map(original["id"])["nodes"]) == 2
+    assert store.get_node(center["id"])["id"] == center["id"]
+    assert snapshot["node_count"] == 2

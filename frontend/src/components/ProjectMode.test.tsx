@@ -21,6 +21,9 @@ vi.mock("../api", () => ({
     linkNodes: vi.fn(),
     unlinkNodes: vi.fn(),
     synthesizeMap: vi.fn(),
+    listSnapshots: vi.fn(),
+    createSnapshot: vi.fn(),
+    restoreSnapshot: vi.fn(),
   },
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
@@ -550,6 +553,31 @@ describe("ProjectMode initial node selection", () => {
     );
     await waitFor(() => expect(api.getMap).toHaveBeenCalledTimes(2));
     expect(screen.getByTestId("side-panel")).toHaveAttribute("data-node-id", "n-root");
+  });
+});
+
+describe("ProjectMode history", () => {
+  beforeEach(() => {
+    vi.mocked(api.getMap).mockReset().mockResolvedValue(structuredClone(map));
+    vi.mocked(api.getNode).mockReset().mockResolvedValue(rootRecord);
+    vi.mocked(api.listSnapshots).mockReset().mockResolvedValue([]);
+  });
+
+  it("opens the history dialog from the top bar", async () => {
+    render(
+      <ProjectMode
+        mapId="map"
+        eventTick={0}
+        onExit={vi.fn()}
+        onOpenMap={vi.fn()}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /^history$/i }));
+    expect(screen.getByRole("heading", { name: "History" })).toBeInTheDocument();
+    await waitFor(() => expect(api.listSnapshots).toHaveBeenCalledWith("map"));
   });
 });
 

@@ -5,6 +5,7 @@ import {
   Bot,
   Ghost,
   GitFork,
+  History,
   Lightbulb,
   LoaderCircle,
   Package,
@@ -34,6 +35,7 @@ import {
 import { DecisionsDialog } from "./DecisionsDialog";
 import { GraphCanvas } from "./GraphCanvas";
 import { HermesDock } from "./HermesDock";
+import { HistoryDialog } from "./HistoryDialog";
 import { MapHealthDialog } from "./MapHealthDialog";
 import { NoteEditorPage } from "./NoteEditorPage";
 import { PackageDialog } from "./PackageDialog";
@@ -97,6 +99,7 @@ export function ProjectMode({
   const [healthOpen, setHealthOpen] = useState(false);
   const [decisionsOpen, setDecisionsOpen] = useState(false);
   const [synthesizeOpen, setSynthesizeOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const refresh = useCallback(() => setLocalTick((tick) => tick + 1), []);
@@ -456,6 +459,15 @@ export function ProjectMode({
             {forking ? <LoaderCircle size={15} className="spin" /> : <GitFork size={15} />}
             <span>Fork</span>
           </button>
+          <button
+            className="topbar-button"
+            onClick={() => setHistoryOpen(true)}
+            disabled={!mapData}
+            title="Map history"
+          >
+            <History size={15} />
+            <span>History</span>
+          </button>
           <div className="topbar-think" ref={thinkMenuRef}>
             <button
               type="button"
@@ -701,6 +713,16 @@ export function ProjectMode({
           open={synthesizeOpen}
           onOpenChange={setSynthesizeOpen}
           onChanged={refresh}
+          onError={(message) => showToast(message, "error")}
+        />
+      )}
+
+      {mapData && (
+        <HistoryDialog
+          mapId={mapId}
+          open={historyOpen}
+          onOpenChange={setHistoryOpen}
+          onRestored={refresh}
           onError={(message) => showToast(message, "error")}
         />
       )}

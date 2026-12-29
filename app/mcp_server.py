@@ -73,6 +73,21 @@ def build_mcp(store: Store) -> FastMCP:
         return result(lambda: store.fork_map(map_id, title))
 
     @server.tool()
+    def create_snapshot(map_id: str, label: str | None = None) -> dict[str, Any]:
+        """Save a checkpoint snapshot of a map."""
+        return result(lambda: store.create_snapshot(map_id, label))
+
+    @server.tool()
+    def list_snapshots(map_id: str) -> list[dict[str, Any]]:
+        """List a map's checkpoints, newest first."""
+        return result(lambda: store.list_snapshots(map_id))
+
+    @server.tool()
+    def restore_snapshot(map_id: str, snapshot_id: str) -> dict[str, Any]:
+        """Restore a map and its nodes from a checkpoint."""
+        return result(lambda: store.restore_snapshot(map_id, snapshot_id))
+
+    @server.tool()
     def add_node(
         map_id: str,
         type: str,

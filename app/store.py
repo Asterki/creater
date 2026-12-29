@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import json
 import re
 import secrets
 import string
 import tempfile
 import threading
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -45,6 +46,8 @@ MAX_NODE_TAG_LENGTH = 32
 
 MAP_KEYS = ("id", "title", "status", "created", "updated", "tags", "outcome")
 MAX_OUTCOME_LENGTH = 20000
+MAX_SNAPSHOT_LABEL_LENGTH = 120
+SNAPSHOT_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 PACKAGE_KEYS = ("package", "title", "generated", "status")
 NODE_KEYS = (
     "id",
@@ -74,6 +77,17 @@ class NotFound(StoreError):
 
 def now() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def _snapshot_timestamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+
+
+def _snapshot_sort_key(snapshot_id: str) -> tuple[str, int]:
+    base, separator, suffix = snapshot_id.rpartition("-")
+    if separator and suffix.isdigit():
+        return base, int(suffix)
+    return snapshot_id, 0
 
 
 def slugify(title: str) -> str:
@@ -527,6 +541,159 @@ class Store:
         if not path.is_file():
             raise NotFound(f"map not found: {map_id}")
         return path
+
+    def _snapshot_dir(self, map_id: str) -> Path:
+        self._map_path(map_id)
+        return self.maps_dir / map_id / "snapshots"
+
+    def _validate_snapshot_id(self, snapshot_id: str) -> None:
+        if (
+            not isinstance(snapshot_id, str)
+            or not SNAPSHOT_ID_PATTERN.fullmatch(snapshot_id)
+            or ".." in snapshot_id
+        ):
+            raise NotFound(f"snapshot not found: {snapshot_id}")
+
+    def _validate_snapshot_payload(
+        self, map_id: str, snapshot_id: str, payload: Any
+    ) -> tuple[dict[str, Any], dict[str, Any], str, list[dict[str, Any]]]:
+        invalid = StoreError(f"invalid snapshot: {snapshot_id}")
+        if not isinstance(payload, dict) or set(payload) != {"snapshot", "map", "seed", "nodes"}:
+            raise invalid
+        snapshot = payload["snapshot"]
+        if not isinstance(snapshot, dict) or set(snapshot) != {
+            "id", "label", "created", "node_count",
+        }:
+            raise invalid
+        if snapshot.get("id") != snapshot_id:
+            raise invalid
+        if not isinstance(snapshot.get("label"), str) or not isinstance(snapshot.get("created"), str):
+            raise invalid
+        count = snapshot.get("node_count")
+        if not isinstance(count, int) or isinstance(count, bool):
+            raise invalid
+        metadata = payload["map"]
+        if not isinstance(metadata, dict) or set(metadata) != set(MAP_KEYS):
+            raise invalid
+        if metadata.get("id") != map_id:
+            raise invalid
+        if not isinstance(metadata.get("title"), str) or not metadata["title"].strip():
+            raise invalid
+        if metadata.get("status") not in MAP_STATUSES:
+            raise invalid
+        if not isinstance(metadata.get("outcome"), str):
+            raise invalid
+        if not isinstance(metadata.get("created"), str) or not isinstance(metadata.get("updated"), str):
+            raise invalid
+        tags = metadata.get("tags")
+        if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+            raise invalid
+        seed = payload["seed"]
+        if not isinstance(seed, str):
+            raise invalid
+        nodes = payload["nodes"]
+        if not isinstance(nodes, list) or len(nodes) != count:
+            raise invalid
+        node_keys = {*NODE_KEYS, "body"}
+        for node in nodes:
+            if not isinstance(node, dict) or set(node) != node_keys:
+                raise invalid
+            if not isinstance(node.get("body"), str) or node.get("map") != map_id:
+                raise invalid
+        try:
+            self._validate_graph(map_id, nodes)
+        except StoreError as exc:
+            raise invalid from exc
+        return snapshot, metadata, seed, nodes
+
+    def create_snapshot(self, map_id: str, label: str | None = None) -> dict[str, Any]:
+        if label is not None and not isinstance(label, str):
+            raise StoreError("label must be a string")
+        normalized = (label or "").strip() or "Checkpoint"
+        if len(normalized) > MAX_SNAPSHOT_LABEL_LENGTH:
+            raise StoreError(f"label must be at most {MAX_SNAPSHOT_LABEL_LENGTH} characters")
+        with self._lock:
+            metadata, body = self._read_map(map_id)
+            nodes = self._read_nodes(map_id)
+            self._validate_graph(map_id, nodes)
+            directory = self._snapshot_dir(map_id)
+            directory.mkdir(parents=True, exist_ok=True)
+            base = _snapshot_timestamp()
+            snapshot_id = base
+            suffix = 2
+            while (directory / f"{snapshot_id}.json").exists():
+                snapshot_id = f"{base}-{suffix}"
+                suffix += 1
+            seed = body.partition("## Seed\n\n")[2]
+            if seed.endswith("\n"):
+                seed = seed[:-1]
+            snapshot = {
+                "id": snapshot_id,
+                "label": normalized,
+                "created": now(),
+                "node_count": len(nodes),
+            }
+            payload = {"snapshot": snapshot, "map": metadata, "seed": seed, "nodes": nodes}
+            _atomic_write(
+                directory / f"{snapshot_id}.json",
+                json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+            )
+            return snapshot
+
+    def list_snapshots(self, map_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            directory = self._snapshot_dir(map_id)
+            if not directory.exists():
+                return []
+            snapshots: list[dict[str, Any]] = []
+            for path in directory.glob("*.json"):
+                snapshot_id = path.stem
+                if (
+                    not SNAPSHOT_ID_PATTERN.fullmatch(snapshot_id)
+                    or ".." in snapshot_id
+                ):
+                    continue
+                try:
+                    payload = json.loads(path.read_text(encoding="utf-8"))
+                    snapshot, _, _, _ = self._validate_snapshot_payload(
+                        map_id, snapshot_id, payload
+                    )
+                except (OSError, json.JSONDecodeError, StoreError):
+                    continue
+                snapshots.append(snapshot)
+            snapshots.sort(key=lambda item: _snapshot_sort_key(item["id"]), reverse=True)
+            return snapshots
+
+    def restore_snapshot(self, map_id: str, snapshot_id: str) -> dict[str, Any]:
+        with self._lock:
+            directory = self._snapshot_dir(map_id)
+            self._validate_snapshot_id(snapshot_id)
+            path = directory / f"{snapshot_id}.json"
+            if not path.is_file():
+                raise NotFound(f"snapshot not found: {snapshot_id}")
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise StoreError(f"cannot read snapshot: {snapshot_id}") from exc
+            _, metadata, seed, nodes = self._validate_snapshot_payload(
+                map_id, snapshot_id, payload
+            )
+            restored_metadata = dict(metadata)
+            restored_metadata["updated"] = now()
+            body = f"## Seed\n\n{seed}\n"
+            self._write_map(restored_metadata, body)
+            nodes_dir = self.maps_dir / map_id / "nodes"
+            nodes_dir.mkdir(parents=True, exist_ok=True)
+            kept_ids: set[str] = set()
+            for node in nodes:
+                self._write_node(node)
+                kept_ids.add(node["id"])
+            for existing in nodes_dir.glob("n-*.md"):
+                if existing.stem not in kept_ids:
+                    existing.unlink()
+            self._record("restore", map_id)
+            self._emit("map_changed", map_id=map_id)
+            return self._map_record(map_id, restored_metadata, body, nodes)
 
     def _read_map(self, map_id: str) -> tuple[dict[str, Any], str]:
         metadata, body = _read(self._map_path(map_id))

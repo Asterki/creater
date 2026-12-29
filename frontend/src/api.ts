@@ -6,6 +6,7 @@ import type {
   HermesTestPayload,
   LinkRel,
   MapRecord,
+  MapSnapshot,
   MapStatus,
   MapSummary,
   NodeRecord,
@@ -108,6 +109,18 @@ export const api = {
       method: "POST",
       body: JSON.stringify(title === undefined ? {} : { title }),
     }),
+  listSnapshots: (mapId: string) =>
+    request<MapSnapshot[]>(`/api/maps/${encodeURIComponent(mapId)}/snapshots`),
+  createSnapshot: (mapId: string, label?: string) =>
+    request<MapSnapshot>(`/api/maps/${encodeURIComponent(mapId)}/snapshots`, {
+      method: "POST",
+      body: JSON.stringify(label === undefined ? {} : { label }),
+    }),
+  restoreSnapshot: (mapId: string, snapshotId: string) =>
+    request<MapRecord>(
+      `/api/maps/${encodeURIComponent(mapId)}/snapshots/${encodeURIComponent(snapshotId)}/restore`,
+      { method: "POST" },
+    ),
   synthesizeMap: (
     mapId: string,
     options?: { node_ids?: string[]; style?: SynthesisStyle },

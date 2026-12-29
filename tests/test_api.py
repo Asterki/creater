@@ -339,6 +339,105 @@ def test_synthesis_api_returns_markdown(tmp_path):
         assert "error" in bad_ids.json()
 
 
+def test_snapshot_api_and_mcp(tmp_path):
+    data = tmp_path / "snapshot-api"
+    store = Store(data)
+    app = create_app(Settings(data=data, port=8000, mcp_token=None), store=store)
+    with TestClient(app) as client:
+        created = client.post("/api/maps", json={"title": "Snapshots", "seed": "seed text"}).json()
+        map_id = created["id"]
+        center = client.post(
+            f"/api/maps/{map_id}/nodes",
+            json={"type": "idea", "title": "Center", "parent": None},
+        ).json()
+        child = client.post(
+            f"/api/maps/{map_id}/nodes",
+            json={"type": "concept", "title": "Child", "parent": center["id"]},
+        ).json()
+
+        snap_response = client.post(
+            f"/api/maps/{map_id}/snapshots", json={"label": "Before edit"}
+        )
+        assert snap_response.status_code == 200
+        snapshot = snap_response.json()
+        assert set(snapshot) == {"id", "label", "created", "node_count"}
+        assert snapshot["label"] == "Before edit"
+        assert snapshot["node_count"] == 2
+
+        default_response = client.post(f"/api/maps/{map_id}/snapshots")
+        assert default_response.status_code == 200
+        assert default_response.json()["label"] == "Checkpoint"
+
+        listed = client.get(f"/api/maps/{map_id}/snapshots")
+        assert listed.status_code == 200
+        assert {item["id"] for item in listed.json()} == {
+            snapshot["id"], default_response.json()["id"],
+        }
+        assert client.post(
+            f"/api/maps/{map_id}/snapshots", json={"label": "x" * 121}
+        ).status_code == 400
+        assert client.get("/api/maps/missing-map/snapshots").status_code == 404
+
+        client.patch(f"/api/nodes/{child['id']}", json={"title": "Changed"})
+        extra = client.post(
+            f"/api/maps/{map_id}/nodes",
+            json={"type": "concept", "title": "Extra", "parent": center["id"]},
+        ).json()
+        restored = client.post(f"/api/maps/{map_id}/snapshots/{snapshot['id']}/restore")
+        assert restored.status_code == 200
+        payload = restored.json()
+        assert payload["id"] == map_id
+        assert payload["seed"] == "seed text"
+        assert {node["title"] for node in payload["nodes"]} == {"Center", "Child"}
+        assert client.get(f"/api/nodes/{child['id']}").json()["title"] == "Child"
+        assert client.get(f"/api/nodes/{extra['id']}").status_code == 404
+        assert client.post(
+            f"/api/maps/{map_id}/snapshots/not-a-real-id/restore"
+        ).status_code == 404
+        assert client.post(
+            f"/api/maps/{map_id}/snapshots/bad..id/restore"
+        ).status_code == 404
+
+    async def check_mcp():
+        server = build_mcp(store)
+        async with create_connected_server_and_client_session(server._mcp_server) as mcp_client:
+            names = {tool.name for tool in (await mcp_client.list_tools()).tools}
+            assert {"create_snapshot", "list_snapshots", "restore_snapshot"} <= names
+            created_mcp = json.loads(
+                (
+                    await mcp_client.call_tool(
+                        "create_snapshot", {"map_id": map_id, "label": "MCP"}
+                    )
+                ).content[0].text
+            )
+            assert created_mcp["label"] == "MCP"
+            listed_mcp = json.loads(
+                (await mcp_client.call_tool("list_snapshots", {"map_id": map_id})).content[0].text
+            )
+            assert created_mcp["id"] in {item["id"] for item in listed_mcp}
+            restored_mcp = json.loads(
+                (
+                    await mcp_client.call_tool(
+                        "restore_snapshot",
+                        {"map_id": map_id, "snapshot_id": snapshot["id"]},
+                    )
+                ).content[0].text
+            )
+            assert restored_mcp["id"] == map_id
+            bad_mcp = json.loads(
+                (
+                    await mcp_client.call_tool(
+                        "restore_snapshot",
+                        {"map_id": map_id, "snapshot_id": "missing"},
+                    )
+                ).content[0].text
+            )
+            assert "error" in bad_mcp
+
+    asyncio.run(check_mcp())
+    store.git.flush()
+
+
 def test_link_supports_richer_relations(tmp_path):
     data = tmp_path / "richer-links"
     app = create_app(Settings(data=data, port=8000, mcp_token=None), store=Store(data))

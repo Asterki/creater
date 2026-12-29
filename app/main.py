@@ -109,6 +109,18 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
     async def fork_map(map_id: str, payload: dict[str, Any] | None = None):
         return store.fork_map(map_id, (payload or {}).get("title"))
 
+    @app.get("/api/maps/{map_id}/snapshots")
+    async def list_snapshots(map_id: str):
+        return store.list_snapshots(map_id)
+
+    @app.post("/api/maps/{map_id}/snapshots")
+    async def create_snapshot(map_id: str, payload: dict[str, Any] | None = None):
+        return store.create_snapshot(map_id, (payload or {}).get("label"))
+
+    @app.post("/api/maps/{map_id}/snapshots/{snapshot_id}/restore")
+    async def restore_snapshot(map_id: str, snapshot_id: str):
+        return store.restore_snapshot(map_id, snapshot_id)
+
     @app.get("/api/questions")
     async def list_open_questions():
         return {"questions": store.list_open_questions()}
