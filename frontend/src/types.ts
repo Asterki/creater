@@ -71,6 +71,23 @@ export interface MapRecord extends Omit<MapSummary, "node_count"> {
   nodes: NodeSummary[];
 }
 
+export interface OpenQuestion {
+  id: string;
+  map_id: string;
+  map_title: string;
+  title: string;
+  snippet: string;
+  created: string;
+}
+
+export interface DecisionSummary {
+  id: string;
+  title: string;
+  status: NodeStatus;
+  snippet: string;
+  updated: string;
+}
+
 export interface Point {
   x: number;
   y: number;

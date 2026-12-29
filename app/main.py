@@ -105,6 +105,14 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
     async def patch_map(map_id: str, payload: dict[str, Any]):
         return store.update_map(map_id, payload)
 
+    @app.get("/api/questions")
+    async def list_open_questions():
+        return {"questions": store.list_open_questions()}
+
+    @app.get("/api/maps/{map_id}/decisions")
+    async def list_decisions(map_id: str):
+        return {"decisions": store.list_decisions(map_id)}
+
     @app.get("/api/maps/{map_id}/health")
     async def map_health(map_id: str):
         return store.map_health(map_id)

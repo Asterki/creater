@@ -2,8 +2,10 @@ import json
 import asyncio
 
 from fastapi.testclient import TestClient
+from mcp.shared.memory import create_connected_server_and_client_session
 
 from app.main import create_app
+from app.mcp_server import build_mcp
 from app.settings import Settings
 from app.store import Store
 
@@ -200,6 +202,105 @@ def test_map_health_detects_contradictions_and_orphans(tmp_path):
         ]
         assert question["id"] == health["open_questions"][0]["id"]
         assert n1["id"] not in {node["id"] for node in health["open_questions"]}
+
+
+def test_questions_and_decisions_queries(tmp_path, monkeypatch):
+    data = tmp_path / "queries"
+    seconds = iter(f"2026-01-01T00:00:{second:02d}+00:00" for second in range(10, 60))
+    monkeypatch.setattr("app.store.now", lambda: next(seconds))
+    store = Store(data)
+    app = create_app(Settings(data=data, port=8000, mcp_token=None), store=store)
+    with TestClient(app) as client:
+        map_a = client.post("/api/maps", json={"title": "Alpha Map", "seed": "seed a"}).json()
+        map_b = client.post("/api/maps", json={"title": "Beta Map", "seed": "seed b"}).json()
+
+        def add(map_id, **payload):
+            response = client.post(f"/api/maps/{map_id}/nodes", json=payload)
+            assert response.status_code == 200
+            return response.json()
+
+        center_a = add(map_a["id"], type="idea", title="Alpha Map", parent=None)
+        center_b = add(map_b["id"], type="idea", title="Beta Map", parent=None)
+        q_old = add(
+            map_a["id"], type="question", title="Oldest open", body="First question body", parent=center_a["id"]
+        )
+        q_mid = add(
+            map_b["id"], type="question", title="Middle open", body="Second question body", parent=center_b["id"]
+        )
+        q_answered = add(
+            map_a["id"], type="question", title="Answered question", parent=center_a["id"]
+        )
+        q_rejected = add(
+            map_b["id"], type="question", title="Rejected question", parent=center_b["id"]
+        )
+        assert client.post(
+            f"/api/nodes/{q_answered['id']}/answer", json={"answer": "Done"}
+        ).status_code == 200
+        assert client.patch(
+            f"/api/nodes/{q_rejected['id']}",
+            json={"status": "rejected", "rejected_reason": "Not needed"},
+        ).status_code == 200
+
+        decisions = client.get("/api/questions")
+        assert decisions.status_code == 200
+        payload = decisions.json()
+        assert set(payload) == {"questions"}
+        assert [item["id"] for item in payload["questions"]] == [q_old["id"], q_mid["id"]]
+        assert [item["map_title"] for item in payload["questions"]] == ["Alpha Map", "Beta Map"]
+        assert set(payload["questions"][0]) == {
+            "id", "map_id", "map_title", "title", "snippet", "created",
+        }
+        assert payload["questions"][0]["map_id"] == map_a["id"]
+        assert payload["questions"][0]["snippet"] == "First question body"
+        assert payload["questions"][1]["snippet"] == "Second question body"
+
+        d_first = add(
+            map_a["id"], type="decision", title="First decision", body="Use Postgres", parent=center_a["id"]
+        )
+        d_second = add(
+            map_a["id"], type="decision", title="Second decision", body="Use Redis", parent=center_a["id"]
+        )
+        d_rejected = add(
+            map_a["id"], type="decision", title="Rejected decision", parent=center_a["id"]
+        )
+        d_other_map = add(
+            map_b["id"], type="decision", title="Other map decision", parent=center_b["id"]
+        )
+        assert client.patch(
+            f"/api/nodes/{d_rejected['id']}",
+            json={"status": "rejected", "rejected_reason": "Dropped"},
+        ).status_code == 200
+        assert client.patch(
+            f"/api/nodes/{d_first['id']}", json={"body": "Use SQLite instead"}
+        ).status_code == 200
+
+        response = client.get(f"/api/maps/{map_a['id']}/decisions")
+        assert response.status_code == 200
+        decisions_payload = response.json()
+        assert set(decisions_payload) == {"decisions"}
+        assert [item["id"] for item in decisions_payload["decisions"]] == [d_first["id"], d_second["id"]]
+        assert d_rejected["id"] not in {item["id"] for item in decisions_payload["decisions"]}
+        assert d_other_map["id"] not in {item["id"] for item in decisions_payload["decisions"]}
+        assert set(decisions_payload["decisions"][0]) == {
+            "id", "title", "status", "snippet", "updated",
+        }
+        assert decisions_payload["decisions"][0]["snippet"] == "Use SQLite instead"
+        assert decisions_payload["decisions"][0]["status"] == "active"
+
+    async def check_mcp():
+        server = build_mcp(store)
+        async with create_connected_server_and_client_session(server._mcp_server) as mcp_client:
+            names = {tool.name for tool in (await mcp_client.list_tools()).tools}
+            assert {"list_open_questions", "list_decisions"} <= names
+            asked = await mcp_client.call_tool("list_open_questions", {})
+            assert [item["id"] for item in json.loads(asked.content[0].text)] == [q_old["id"], q_mid["id"]]
+            decided = await mcp_client.call_tool("list_decisions", {"map_id": map_a["id"]})
+            assert [item["id"] for item in json.loads(decided.content[0].text)] == [
+                d_first["id"], d_second["id"]
+            ]
+
+    asyncio.run(check_mcp())
+    store.git.flush()
 
 
 def test_link_supports_richer_relations(tmp_path):

@@ -2,6 +2,7 @@ import type { HermesOptions } from "./hermes";
 import type {
   AppSettings,
   AppSettingsPatch,
+  DecisionSummary,
   HermesTestPayload,
   LinkRel,
   MapRecord,
@@ -11,6 +12,7 @@ import type {
   NodeStatus,
   NodeSummary,
   NodeType,
+  OpenQuestion,
 } from "./types";
 
 export interface MapHealthNode {
@@ -79,6 +81,14 @@ export const api = {
   getMap: (mapId: string) => request<MapRecord>(`/api/maps/${encodeURIComponent(mapId)}`),
   getMapHealth: (mapId: string) =>
     request<MapHealth>(`/api/maps/${encodeURIComponent(mapId)}/health`),
+  listQuestions: async () =>
+    (await request<{ questions: OpenQuestion[] }>("/api/questions")).questions,
+  listDecisions: async (mapId: string) =>
+    (
+      await request<{ decisions: DecisionSummary[] }>(
+        `/api/maps/${encodeURIComponent(mapId)}/decisions`,
+      )
+    ).decisions,
   patchMap: (mapId: string, changes: { status?: MapStatus; tags?: string[] }) =>
     request<Omit<MapRecord, "seed" | "nodes">>(`/api/maps/${encodeURIComponent(mapId)}`, {
       method: "PATCH",

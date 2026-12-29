@@ -48,6 +48,16 @@ def build_mcp(store: Store) -> FastMCP:
         return result(lambda: store.get_graveyard(map_id))
 
     @server.tool()
+    def list_open_questions() -> list[dict[str, Any]]:
+        """List active questions across all maps, oldest first."""
+        return result(store.list_open_questions)
+
+    @server.tool()
+    def list_decisions(map_id: str) -> list[dict[str, Any]]:
+        """List non-rejected decisions in a map, newest first."""
+        return result(lambda: store.list_decisions(map_id))
+
+    @server.tool()
     def map_health(map_id: str) -> dict[str, Any]:
         """Report open questions, orphan nodes, and contradictory links."""
         return result(lambda: store.map_health(map_id))

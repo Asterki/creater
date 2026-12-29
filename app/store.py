@@ -995,3 +995,43 @@ class Store:
                 for node in self._read_nodes(map_id)
                 if node["status"] == "rejected"
             ]
+
+    def list_open_questions(self) -> list[dict[str, Any]]:
+        with self._lock:
+            questions = []
+            for path in sorted(self.maps_dir.iterdir()):
+                if not path.is_dir() or not (path / "map.md").is_file():
+                    continue
+                metadata, _ = self._read_map(path.name)
+                for node in self._read_nodes(path.name):
+                    if node["type"] == "question" and node["status"] == "active":
+                        questions.append(
+                            {
+                                "id": node["id"],
+                                "map_id": path.name,
+                                "map_title": metadata["title"],
+                                "title": node["title"],
+                                "snippet": _summary(node)["snippet"],
+                                "created": str(node.get("created") or ""),
+                            }
+                        )
+            questions.sort(key=lambda item: (item["created"], item["id"]))
+            return questions
+
+    def list_decisions(self, map_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            self._read_map(map_id)
+            decisions = [
+                {
+                    "id": node["id"],
+                    "title": node["title"],
+                    "status": node["status"],
+                    "snippet": _summary(node)["snippet"],
+                    "updated": str(node.get("updated") or ""),
+                }
+                for node in self._read_nodes(map_id)
+                if node["type"] == "decision" and node["status"] != "rejected"
+            ]
+            decisions.sort(key=lambda item: item["id"])
+            decisions.sort(key=lambda item: item["updated"], reverse=True)
+            return decisions
