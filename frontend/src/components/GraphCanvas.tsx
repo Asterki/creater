@@ -8,7 +8,12 @@ import {
 } from "react";
 import { LayoutGrid, Minus, Plus, Scan } from "lucide-react";
 import { api, errorMessage } from "../api";
-import { resolveOverlaps } from "../lib/canvasPhysics";
+import {
+  buildPhysicsGraph,
+  createGraphSimulation,
+  resolveOverlaps,
+  type GraphSimulation,
+} from "../lib/canvasPhysics";
 import { computeRadialLayout } from "../lib/layout";
 import { ensureNodeVisible, visibleViewportRect } from "../lib/viewport";
 import type { NodeSummary, Point } from "../types";
@@ -86,6 +91,11 @@ export function GraphCanvas({
   const [transform, setTransformState] = useState<Transform>({ x: 0, y: 0, k: 1 });
   const transformRef = useRef<Transform>({ x: 0, y: 0, k: 1 });
   const dragRef = useRef<DragState | null>(null);
+  const physicsRef = useRef<GraphSimulation | null>(null);
+  const settleTimerRef = useRef<number | null>(null);
+  const settleBaseRef = useRef<Record<string, Point> | null>(null);
+  const pendingRef = useRef<Record<string, Point>>({});
+  pendingRef.current = pending;
   const panRef = useRef<PanState | null>(null);
   const [panning, setPanning] = useState(false);
   const [animating, setAnimating] = useState(false);
@@ -263,7 +273,7 @@ export function GraphCanvas({
 
   useEffect(() => {
     const viewport = viewportRef.current;
-    if (!viewport || !selectedId || panelInset <= 0 || !selectedPoint || dragRef.current) return;
+    if (!viewport || !selectedId || panelInset <= 0 || !selectedPoint || dragRef.current || physicsRef.current) return;
     const rect = viewport.getBoundingClientRect();
     const view = visibleViewportRect(rect.width, rect.height, panelInset);
     const next = ensureNodeVisible(selectedPoint, transformRef.current, view, 32);
@@ -312,6 +322,44 @@ export function GraphCanvas({
     },
     [setTransform],
   );
+
+  const stopPhysics = useCallback(() => {
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+    }
+    if (physicsRef.current) {
+      physicsRef.current.stop();
+      physicsRef.current = null;
+    }
+  }, []);
+
+  const persistPending = useCallback(() => {
+    const base = settleBaseRef.current;
+    settleBaseRef.current = null;
+    if (!base) return;
+    const updates: { id: string; pos: [number, number] }[] = [];
+    for (const [id, point] of Object.entries(pendingRef.current)) {
+      const origin = base[id];
+      if (!origin) continue;
+      if (Math.abs(point.x - origin.x) > 0.5 || Math.abs(point.y - origin.y) > 0.5) {
+        updates.push({
+          id,
+          pos: [Math.round(point.x * 10) / 10, Math.round(point.y * 10) / 10],
+        });
+      }
+    }
+    if (updates.length === 0) return;
+    Promise.all(updates.map((entry) => api.patchNode(entry.id, { pos: entry.pos }))).catch((error) => {
+      onError(`Could not save position: ${errorMessage(error)}`);
+    });
+  }, [onError]);
+
+  useEffect(() => {
+    return () => {
+      stopPhysics();
+    };
+  }, [stopPhysics]);
 
   const handleViewportPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -363,6 +411,12 @@ export function GraphCanvas({
     event.stopPropagation();
     const origin = positionsRef.current[nodeId];
     if (!origin) return;
+    if (settleBaseRef.current) {
+      stopPhysics();
+      persistPending();
+    } else {
+      stopPhysics();
+    }
     dragRef.current = {
       nodeId,
       pointerId: event.pointerId,
@@ -393,18 +447,33 @@ export function GraphCanvas({
     if (drag.moved) {
       const point = { x: drag.origin.x + dx, y: drag.origin.y + dy };
       drag.current = point;
-      const resolved = resolveOverlaps({ ...drag.basePositions, [nodeId]: point }, nodeId);
-      setPending((prev) => {
-        const next = { ...prev };
-        for (const key of Object.keys(drag.basePositions)) {
-          const base = drag.basePositions[key];
-          const moved = resolved[key] ?? base;
-          if (key === nodeId || Math.abs(moved.x - base.x) > 0.5 || Math.abs(moved.y - base.y) > 0.5) {
-            next[key] = moved;
-          } else {
-            delete next[key];
+      if (!physicsRef.current) {
+        const graph = buildPhysicsGraph(visibleNodes, drag.basePositions);
+        const simulation = createGraphSimulation(graph);
+        settleBaseRef.current = drag.basePositions;
+        simulation.on("tick", () => {
+          const next: Record<string, Point> = { ...pendingRef.current };
+          for (const node of simulation.nodes()) {
+            next[node.id] = { x: node.x ?? 0, y: node.y ?? 0 };
           }
-        }
+          pendingRef.current = next;
+          setPending(next);
+        });
+        physicsRef.current = simulation;
+        simulation.alpha(0.8).alphaTarget(0.2).restart();
+      }
+      const simulation = physicsRef.current;
+      const simNode = simulation.nodes().find((node) => node.id === nodeId);
+      if (simNode) {
+        simNode.fx = point.x;
+        simNode.fy = point.y;
+        simNode.x = point.x;
+        simNode.y = point.y;
+      }
+      simulation.alpha(Math.max(simulation.alpha(), 0.4));
+      setPending((prev) => {
+        const next = { ...prev, [nodeId]: point };
+        pendingRef.current = next;
         return next;
       });
     }
@@ -429,30 +498,28 @@ export function GraphCanvas({
       }
       return;
     }
-    const resolved = resolveOverlaps({ ...drag.basePositions, [nodeId]: drag.current }, nodeId);
-    const movedEntries = Object.entries(resolved).filter(([id, point]) => {
-      if (id === nodeId) return true;
-      const base = drag.basePositions[id];
-      return !base || Math.abs(point.x - base.x) > 0.5 || Math.abs(point.y - base.y) > 0.5;
-    });
-    const updates = movedEntries.map(([id, point]) => ({
-      id,
-      pos: [Math.round(point.x * 10) / 10, Math.round(point.y * 10) / 10] as [number, number],
-    }));
-    setPending((prev) => {
-      const next = { ...prev };
-      for (const entry of updates) {
-        next[entry.id] = { x: entry.pos[0], y: entry.pos[1] };
+    const simulation = physicsRef.current;
+    if (!simulation) return;
+    simulation.alphaTarget(0);
+    if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = window.setTimeout(() => {
+      settleTimerRef.current = null;
+      if (physicsRef.current) {
+        physicsRef.current.stop();
+        physicsRef.current = null;
       }
-      return next;
-    });
-    Promise.all(updates.map((entry) => api.patchNode(entry.id, { pos: entry.pos }))).catch((error) => {
-      onError(`Could not save position: ${errorMessage(error)}`);
-    });
+      persistPending();
+    }, 220);
   };
 
   const tidyLayout = useCallback(() => {
     if (visibleNodes.length === 0) return;
+    if (settleBaseRef.current) {
+      stopPhysics();
+      persistPending();
+    } else {
+      stopPhysics();
+    }
     const layout = computeRadialLayout(visibleNodes);
     const resolved = resolveOverlaps(layout, null);
     const updates = visibleNodes.map((node) => {
@@ -473,7 +540,7 @@ export function GraphCanvas({
         window.setTimeout(() => fitView(), 0);
       })
       .catch((error) => onError(`Could not tidy layout: ${errorMessage(error)}`));
-  }, [visibleNodes, setPending, fitView, onError]);
+  }, [visibleNodes, setPending, fitView, onError, stopPhysics, persistPending]);
 
   return (
     <div
