@@ -43,6 +43,30 @@ describe("HermesDock", () => {
     vi.mocked(streamHermes).mockReset();
   });
 
+  it("prefills, focuses and opens for a new prompt request without sending", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const onOpenChange = vi.fn();
+    const { rerender } = render(
+      <HermesDock mapId="map-1" open={false} onOpenChange={onOpenChange} />,
+    );
+
+    rerender(
+      <HermesDock
+        mapId="map-1"
+        open
+        onOpenChange={onOpenChange}
+        promptRequest={{ id: 1, text: "Thinking move: Expand" }}
+      />,
+    );
+
+    const input = await screen.findByPlaceholderText(/ask hermes/i);
+    expect(input).toHaveValue("Thinking move: Expand");
+    await waitFor(() => expect(input).toHaveFocus());
+    expect(streamHermes).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
   it("shows the reason and disables input when Hermes is unavailable", async () => {
     vi.mocked(getHermesOptions).mockResolvedValue({
       available: false,

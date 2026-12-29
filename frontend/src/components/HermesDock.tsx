@@ -14,6 +14,7 @@ interface HermesDockProps {
   mapId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  promptRequest?: { id: number; text: string } | null;
 }
 
 type Entry =
@@ -68,7 +69,7 @@ function clearModelPrefs(): void {
   }
 }
 
-export function HermesDock({ mapId, open, onOpenChange }: HermesDockProps) {
+export function HermesDock({ mapId, open, onOpenChange, promptRequest }: HermesDockProps) {
   const [options, setOptions] = useState<HermesOptions | null>(null);
   const [optionsError, setOptionsError] = useState<string | null>(null);
   const [messages, setMessages] = useState<Entry[]>([]);
@@ -84,6 +85,8 @@ export function HermesDock({ mapId, open, onOpenChange }: HermesDockProps) {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
   const prefsAppliedRef = useRef(false);
+  const lastPromptIdRef = useRef<number | null>(null);
+  const available = options?.available === true;
 
   const nextId = () => {
     idRef.current += 1;
@@ -130,8 +133,8 @@ export function HermesDock({ mapId, open, onOpenChange }: HermesDockProps) {
   }, [open, mapId]);
 
   useEffect(() => {
-    if (open) inputRef.current?.focus();
-  }, [open]);
+    if (open && available) inputRef.current?.focus();
+  }, [open, available]);
 
   useEffect(() => {
     return () => abortRef.current?.abort();
@@ -156,7 +159,14 @@ export function HermesDock({ mapId, open, onOpenChange }: HermesDockProps) {
     if (node) node.scrollTop = node.scrollHeight;
   }, [messages, busy]);
 
-  const available = options?.available === true;
+  useEffect(() => {
+    if (!promptRequest || promptRequest.id === lastPromptIdRef.current) return;
+    lastPromptIdRef.current = promptRequest.id;
+    setInput(promptRequest.text);
+    onOpenChange(true);
+    inputRef.current?.focus();
+  }, [promptRequest, onOpenChange]);
+
   const unavailableReason = optionsError ?? (options && !options.available ? options.reason : null);
   const providers = options?.providers ?? [];
   const activeProvider = providers.find((item) => item.id === provider);
