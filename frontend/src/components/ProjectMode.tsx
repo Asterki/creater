@@ -377,7 +377,7 @@ export function ProjectMode({
             {packaging ? <LoaderCircle size={15} className="spin" /> : <Package size={15} />}
             <span>Package</span>
           </button>
-          <div className="topbar-think" ref={thinkMenuRef} style={{ position: "relative" }}>
+          <div className="topbar-think" ref={thinkMenuRef}>
             <button
               type="button"
               className="topbar-button"
@@ -391,24 +391,7 @@ export function ProjectMode({
               <span>Think</span>
             </button>
             {thinkMenuOpen && (
-              <div
-                role="menu"
-                aria-label="Thinking moves"
-                style={{
-                  position: "absolute",
-                  top: "calc(100% + 6px)",
-                  right: 0,
-                  zIndex: 20,
-                  display: "grid",
-                  gap: 4,
-                  minWidth: 190,
-                  padding: 6,
-                  borderRadius: 10,
-                  border: "1px solid var(--border)",
-                  background: "var(--surface-raised)",
-                  boxShadow: "0 10px 28px rgba(0, 0, 0, 0.18)",
-                }}
-              >
+              <div role="menu" aria-label="Thinking moves" className="thinking-menu">
                 {movesFor("map").map((move) => (
                   <button
                     key={move.id}

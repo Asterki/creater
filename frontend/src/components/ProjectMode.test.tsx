@@ -296,7 +296,11 @@ describe("ProjectMode thinking moves", () => {
     const think = screen.getByRole("button", { name: /^think$/i });
     expect(think).toHaveAttribute("aria-haspopup", "menu");
     fireEvent.click(think);
-    expect(screen.getByRole("menu")).toBeInTheDocument();
+    const menu = screen.getByRole("menu");
+    expect(menu).toBeInTheDocument();
+    expect(menu).toHaveClass("thinking-menu");
+    expect(menu.style.borderRadius).toBe("");
+    expect(menu.style.boxShadow).toBe("");
     fireEvent.click(screen.getByRole("menuitem", { name: /find gaps/i }));
 
     const input = screen.getByLabelText("Hermes prompt") as HTMLTextAreaElement;

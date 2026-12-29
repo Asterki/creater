@@ -95,6 +95,19 @@ If Hermes is unconfigured or unreachable, the dock shows a one-line reason and
 the rest of Creater stays fully usable. Tool approvals are surfaced as
 `Approve once` / `Deny`; only those two choices are accepted.
 
+## Thinking moves and draft review
+
+- **Thinking moves** — node moves (Expand, Challenge, Find missing questions,
+  Split, Steelman, Find analogies, What would change my mind, Find evidence)
+  live in the node panel's **Think** section; map moves (Spar, Find gaps,
+  Cluster themes, Propose structure) live in the top-bar **Think** menu.
+- **Hermes handoff** — picking a move prefills the editable Hermes composer
+  with a draft-only prompt and focuses it. Nothing is sent automatically; press
+  Send to run it.
+- **Draft review** — draft nodes show **Accept draft** and **Discard draft** in
+  the side panel. Accept clears the draft flag; Discard deletes the node and
+  reports API errors (such as nodes with children).
+
 ## Tests and Make targets
 
 ```sh

@@ -1214,6 +1214,25 @@ select {
   opacity: 0.4;
 }
 
+.topbar-think {
+  position: relative;
+}
+
+.thinking-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  display: grid;
+  gap: 4px;
+  min-width: 190px;
+  padding: 6px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
 .graveyard-toggle.is-active {
   background: var(--warning-soft);
   border-color: var(--warning-border);

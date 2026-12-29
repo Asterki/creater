@@ -90,8 +90,9 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   with a slow dash/drift motion (hidden below 1280px and reduced-motion safe).
   Mobile keeps the same centered column with tighter spacing.
 - **Project mode:** 52px top bar (back, map title, status select, Graveyard,
-  Package, theme toggle); full-bleed graph canvas below; 420px right side panel
-  for node details; dialogs overlay the canvas.
+  Package, Think menu, Hermes, theme toggle); full-bleed graph canvas below;
+  420px right side panel for node details; dialogs overlay the canvas. The
+  Think menu is a raised surface with border, 6px radius and `--shadow-md`.
 - **Mobile project mode (<= 720px):** top bar wraps the map title under the
   controls; button labels collapse to icons; the side panel fills the viewport.
 - The canvas uses a themed dot grid as spatial reference. Parent edges are solid
@@ -105,6 +106,9 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
 - **Side panel actions:** quick action buttons under the node title (Edit note,
   Add child, Link, Answer, Park/Resume, Commit, Reject, Delete). Type is a grid
   of icon+label buttons, not a dropdown; status changes are direct buttons.
+  Draft nodes show an **Accept draft** / **Discard draft** review row above the
+  quick actions, and a **Think** section offers node thinking moves as direct
+  secondary buttons.
 - **Theme toggle:** 32px bordered icon button, same height and radius as other
   top-bar controls.
 - **Inputs and selects:** 1px border, raised fill, accent focus ring; labels
@@ -150,6 +154,9 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   (provider, model, reasoning) and stores the preference in localStorage.
 - Approval cards show the command with `Approve once` and `Deny`; Creater's
   proxy rejects all other choices.
+- Thinking moves prefill the composer with an editable prompt and focus it;
+  they never auto-send. Drafts are accepted or discarded from the side panel,
+  not from Hermes.
 - When Hermes is unconfigured or unreachable, the dock shows one plain-language
   line and disables the composer without affecting the rest of the app.
 
