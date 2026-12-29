@@ -2108,3 +2108,14 @@ select {
   font-size: 13px;
   z-index: 14;
 }
+
+/* ---------- Canvas motion + tidy ---------- */
+
+.graph-world.is-animating {
+  transition: transform 180ms ease-out;
+}
+
+.graph-control-button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}

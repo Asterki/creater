@@ -6,9 +6,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { Minus, Plus, Scan } from "lucide-react";
+import { LayoutGrid, Minus, Plus, Scan } from "lucide-react";
 import { api, errorMessage } from "../api";
+import { resolveOverlaps } from "../lib/canvasPhysics";
 import { computeRadialLayout } from "../lib/layout";
+import { ensureNodeVisible, visibleViewportRect } from "../lib/viewport";
 import type { NodeSummary, Point } from "../types";
 import { NodeTypeIcon, StatusGlyph } from "./NodeTypeIcon";
 
@@ -21,6 +23,7 @@ interface GraphCanvasProps {
   linkSourceId?: string | null;
   onLinkTarget?: (nodeId: string) => void;
   onCancelLink?: () => void;
+  panelInset?: number;
 }
 
 interface Transform {
@@ -36,6 +39,7 @@ interface DragState {
   startY: number;
   origin: Point;
   current: Point;
+  basePositions: Record<string, Point>;
   moved: boolean;
 }
 
@@ -74,6 +78,7 @@ export function GraphCanvas({
   linkSourceId = null,
   onLinkTarget,
   onCancelLink,
+  panelInset = 0,
 }: GraphCanvasProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -83,6 +88,8 @@ export function GraphCanvas({
   const dragRef = useRef<DragState | null>(null);
   const panRef = useRef<PanState | null>(null);
   const [panning, setPanning] = useState(false);
+  const [animating, setAnimating] = useState(false);
+  const animateTimerRef = useRef<number | null>(null);
 
   const setTransform = useCallback((updater: Transform | ((prev: Transform) => Transform)) => {
     setTransformState((prev) => {
@@ -90,6 +97,25 @@ export function GraphCanvas({
       transformRef.current = next;
       return next;
     });
+  }, []);
+
+  const animateTo = useCallback(
+    (next: Transform) => {
+      setAnimating(true);
+      setTransform(next);
+      if (animateTimerRef.current !== null) window.clearTimeout(animateTimerRef.current);
+      animateTimerRef.current = window.setTimeout(() => {
+        setAnimating(false);
+        animateTimerRef.current = null;
+      }, 200);
+    },
+    [setTransform],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (animateTimerRef.current !== null) window.clearTimeout(animateTimerRef.current);
+    };
   }, []);
 
   const layout = useMemo(() => computeRadialLayout(nodes), [nodes]);
@@ -200,11 +226,12 @@ export function GraphCanvas({
     const viewport = viewportRef.current;
     if (!viewport) return;
     const rect = viewport.getBoundingClientRect();
+    const view = visibleViewportRect(rect.width, rect.height, panelInset);
     const points = visibleNodes
       .map((node) => positionsRef.current[node.id])
       .filter((point): point is Point => Boolean(point));
     if (points.length === 0) {
-      setTransform({ x: rect.width / 2, y: rect.height / 2, k: 1 });
+      setTransform({ x: view.x + view.width / 2, y: view.y + view.height / 2, k: 1 });
       return;
     }
     const minX = Math.min(...points.map((point) => point.x)) - NODE_HALF_W - 60;
@@ -213,15 +240,15 @@ export function GraphCanvas({
     const maxY = Math.max(...points.map((point) => point.y)) + NODE_HALF_H + 50;
     const width = Math.max(1, maxX - minX);
     const height = Math.max(1, maxY - minY);
-    const k = clamp(Math.min((rect.width - 64) / width, (rect.height - 64) / height), 0.3, 1.15);
+    const k = clamp(Math.min((view.width - 64) / width, (view.height - 64) / height), 0.3, 1.15);
     const centerX = (minX + maxX) / 2;
     const centerY = (minY + maxY) / 2;
     setTransform({
-      x: rect.width / 2 - centerX * k,
-      y: rect.height / 2 - centerY * k,
+      x: view.x + view.width / 2 - centerX * k,
+      y: view.y + view.height / 2 - centerY * k,
       k,
     });
-  }, [visibleNodes, setTransform]);
+  }, [visibleNodes, panelInset, setTransform]);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => fitView());
@@ -229,6 +256,17 @@ export function GraphCanvas({
     // Fit once when the canvas mounts for a map.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || !selectedId || panelInset <= 0) return;
+    const rect = viewport.getBoundingClientRect();
+    const view = visibleViewportRect(rect.width, rect.height, panelInset);
+    const point = positionsRef.current[selectedId];
+    if (!point) return;
+    const next = ensureNodeVisible(point, transformRef.current, view, 32);
+    if (next !== transformRef.current) animateTo(next);
+  }, [selectedId, panelInset, animateTo]);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -286,6 +324,7 @@ export function GraphCanvas({
       moved: false,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
+    setAnimating(false);
     setPanning(true);
   };
 
@@ -329,8 +368,10 @@ export function GraphCanvas({
       startY: event.clientY,
       origin,
       current: origin,
+      basePositions: { ...positionsRef.current },
       moved: false,
     };
+    setAnimating(false);
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
@@ -350,7 +391,20 @@ export function GraphCanvas({
     if (drag.moved) {
       const point = { x: drag.origin.x + dx, y: drag.origin.y + dy };
       drag.current = point;
-      setPending((prev) => ({ ...prev, [nodeId]: point }));
+      const resolved = resolveOverlaps({ ...drag.basePositions, [nodeId]: point }, nodeId);
+      setPending((prev) => {
+        const next = { ...prev };
+        for (const key of Object.keys(drag.basePositions)) {
+          const base = drag.basePositions[key];
+          const moved = resolved[key] ?? base;
+          if (key === nodeId || Math.abs(moved.x - base.x) > 0.5 || Math.abs(moved.y - base.y) > 0.5) {
+            next[key] = moved;
+          } else {
+            delete next[key];
+          }
+        }
+        return next;
+      });
     }
   };
 
@@ -373,22 +427,56 @@ export function GraphCanvas({
       }
       return;
     }
-    const finalPoint = {
-      x: Math.round(drag.current.x * 10) / 10,
-      y: Math.round(drag.current.y * 10) / 10,
-    };
-    setPending((prev) => ({ ...prev, [nodeId]: finalPoint }));
-    api
-      .patchNode(nodeId, { pos: [finalPoint.x, finalPoint.y] })
-      .catch((error) => {
-        setPending((prev) => {
-          const next = { ...prev };
-          delete next[nodeId];
-          return next;
-        });
-        onError(`Could not save position: ${errorMessage(error)}`);
+    const resolved = resolveOverlaps({ ...drag.basePositions, [nodeId]: drag.current }, nodeId);
+    const movedEntries = Object.entries(resolved).filter(([id, point]) => {
+      if (id === nodeId) return true;
+      const base = drag.basePositions[id];
+      return !base || Math.abs(point.x - base.x) > 0.5 || Math.abs(point.y - base.y) > 0.5;
+    });
+    const updates = movedEntries.map(([id, point]) => ({
+      id,
+      pos: [Math.round(point.x * 10) / 10, Math.round(point.y * 10) / 10] as [number, number],
+    }));
+    setPending((prev) => {
+      const next = { ...prev };
+      for (const entry of updates) {
+        next[entry.id] = { x: entry.pos[0], y: entry.pos[1] };
+      }
+      return next;
+    });
+    Promise.all(updates.map((entry) => api.patchNode(entry.id, { pos: entry.pos }))).catch((error) => {
+      setPending((prev) => {
+        const next = { ...prev };
+        for (const entry of updates) delete next[entry.id];
+        return next;
       });
+      onError(`Could not save position: ${errorMessage(error)}`);
+    });
   };
+
+  const tidyLayout = useCallback(() => {
+    if (visibleNodes.length === 0) return;
+    const layout = computeRadialLayout(visibleNodes);
+    const resolved = resolveOverlaps(layout, null);
+    const updates = visibleNodes.map((node) => {
+      const point = resolved[node.id] ?? layout[node.id] ?? { x: 0, y: 0 };
+      return {
+        id: node.id,
+        point,
+        pos: [Math.round(point.x * 10) / 10, Math.round(point.y * 10) / 10] as [number, number],
+      };
+    });
+    setPending((prev) => {
+      const next = { ...prev };
+      for (const entry of updates) next[entry.id] = entry.point;
+      return next;
+    });
+    Promise.all(updates.map((entry) => api.patchNode(entry.id, { pos: entry.pos })))
+      .then(() => {
+        window.setTimeout(() => fitView(), 0);
+      })
+      .catch((error) => onError(`Could not tidy layout: ${errorMessage(error)}`));
+  }, [visibleNodes, setPending, fitView, onError]);
 
   return (
     <div
@@ -400,7 +488,7 @@ export function GraphCanvas({
       onPointerCancel={handleViewportPointerUp}
     >
       <div
-        className="graph-world"
+        className={`graph-world${animating ? " is-animating" : ""}`}
         style={{
           transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.k})`,
         }}
@@ -558,6 +646,15 @@ export function GraphCanvas({
         onPointerDown={(event) => event.stopPropagation()}
         aria-label="Canvas controls"
       >
+        <button
+          className="graph-control-button"
+          onClick={tidyLayout}
+          aria-label="Tidy layout"
+          title="Tidy layout"
+          disabled={visibleNodes.length === 0}
+        >
+          <LayoutGrid size={16} />
+        </button>
         <button className="graph-control-button" onClick={() => zoomBy(1.2)} aria-label="Zoom in" title="Zoom in">
           <Plus size={16} />
         </button>

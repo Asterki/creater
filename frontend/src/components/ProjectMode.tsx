@@ -55,6 +55,7 @@ export function ProjectMode({
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [linkSourceId, setLinkSourceId] = useState<string | null>(null);
   const [pendingLink, setPendingLink] = useState<{ from: string; to: string } | null>(null);
+  const [isWideViewport, setIsWideViewport] = useState(window.innerWidth > 720);
   const [graveyard, setGraveyard] = useState(false);
   const [bannerVisible, setBannerVisible] = useState(showSeedBanner);
   const [confirmExit, setConfirmExit] = useState(false);
@@ -190,6 +191,14 @@ export function ProjectMode({
   const packageEnabled = mapData?.status === "committed";
 
   useEffect(() => {
+    const onResize = () => setIsWideViewport(window.innerWidth > 720);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const panelInset = selectedId && isWideViewport ? 420 : 0;
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (pendingLink) {
@@ -321,6 +330,7 @@ export function ProjectMode({
               linkSourceId={linkSourceId}
               onLinkTarget={handleLinkTarget}
               onCancelLink={() => setLinkSourceId(null)}
+              panelInset={panelInset}
             />
             {mapData.nodes.length === 0 && (
               <div className="empty-map">
