@@ -101,6 +101,7 @@ describe("NoteEditorPage", () => {
       await vi.advanceTimersByTimeAsync(700);
     });
     expect(onError).toHaveBeenCalledWith("disk full");
+    expect(screen.getByRole("alert")).toHaveTextContent("disk full");
     expect(screen.getByLabelText(/note/i)).toHaveValue("Keep me");
 
     const callsBeforeBack = vi.mocked(api.patchNode).mock.calls.length;
