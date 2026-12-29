@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Bot,
   Ghost,
+  Lightbulb,
   LoaderCircle,
   Package,
   Plus,
@@ -10,6 +11,12 @@ import {
   X,
 } from "lucide-react";
 import { api, errorMessage } from "../api";
+import {
+  buildThinkingPrompt,
+  movesFor,
+  type ThinkingMoveContext,
+  type ThinkingMoveId,
+} from "../lib/thinkingMoves";
 import type { Theme } from "../theme";
 import {
   LINK_RELS,
@@ -66,6 +73,10 @@ export function ProjectMode({
   const [creatingFirst, setCreatingFirst] = useState(false);
   const [hermesOpen, setHermesOpen] = useState(false);
   const hermesInitializedRef = useRef(false);
+  const [promptRequest, setPromptRequest] = useState<{ id: number; text: string } | null>(null);
+  const promptIdRef = useRef(0);
+  const [thinkMenuOpen, setThinkMenuOpen] = useState(false);
+  const thinkMenuRef = useRef<HTMLDivElement | null>(null);
   const [packaging, setPackaging] = useState(false);
   const [packageResult, setPackageResult] = useState<{ path: string; text: string } | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -230,6 +241,42 @@ export function ProjectMode({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [pendingLink, linkSourceId]);
 
+  useEffect(() => {
+    if (!thinkMenuOpen) return;
+    const onMouseDown = (event: MouseEvent) => {
+      if (thinkMenuRef.current && !thinkMenuRef.current.contains(event.target as Node)) {
+        setThinkMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setThinkMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [thinkMenuOpen]);
+
+  function handleThinkingMove(moveId: ThinkingMoveId) {
+    if (!mapData) return;
+    const isMapMove = movesFor("map").some((move) => move.id === moveId);
+    const context: ThinkingMoveContext = isMapMove
+      ? { mapTitle: mapData.title }
+      : {
+          mapTitle: mapData.title,
+          nodeId: selectedId ?? undefined,
+          nodeTitle: nodeDetail?.title,
+          nodeType: nodeDetail?.type,
+        };
+    const text = buildThinkingPrompt(moveId, context);
+    promptIdRef.current += 1;
+    setPromptRequest({ id: promptIdRef.current, text });
+    setHermesOpen(true);
+    setThinkMenuOpen(false);
+  }
+
   function handleLinkTarget(targetId: string) {
     if (!linkSourceId) return;
     if (targetId === linkSourceId) {
@@ -330,6 +377,52 @@ export function ProjectMode({
             {packaging ? <LoaderCircle size={15} className="spin" /> : <Package size={15} />}
             <span>Package</span>
           </button>
+          <div className="topbar-think" ref={thinkMenuRef} style={{ position: "relative" }}>
+            <button
+              type="button"
+              className="topbar-button"
+              aria-haspopup="menu"
+              aria-expanded={thinkMenuOpen}
+              onClick={() => setThinkMenuOpen((open) => !open)}
+              disabled={!mapData}
+              title="Start a thinking move"
+            >
+              <Lightbulb size={15} />
+              <span>Think</span>
+            </button>
+            {thinkMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Thinking moves"
+                style={{
+                  position: "absolute",
+                  top: "calc(100% + 6px)",
+                  right: 0,
+                  zIndex: 20,
+                  display: "grid",
+                  gap: 4,
+                  minWidth: 190,
+                  padding: 6,
+                  borderRadius: 10,
+                  border: "1px solid var(--border)",
+                  background: "var(--surface-raised)",
+                  boxShadow: "0 10px 28px rgba(0, 0, 0, 0.18)",
+                }}
+              >
+                {movesFor("map").map((move) => (
+                  <button
+                    key={move.id}
+                    type="button"
+                    role="menuitem"
+                    className="button secondary small"
+                    onClick={() => handleThinkingMove(move.id)}
+                  >
+                    {move.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <button
             className="topbar-button"
             onClick={() => setHermesOpen(true)}
@@ -497,6 +590,7 @@ export function ProjectMode({
                 }}
                 onChanged={refresh}
                 onError={(message) => showToast(message, "error")}
+                onThinkingMove={handleThinkingMove}
               />
             )}
             {editingNodeId && nodeDetail?.id === editingNodeId && (
@@ -511,7 +605,12 @@ export function ProjectMode({
                 registerFlush={registerEditorFlush}
               />
             )}
-            <HermesDock mapId={mapId} open={hermesOpen} onOpenChange={setHermesOpen} />
+            <HermesDock
+              mapId={mapId}
+              open={hermesOpen}
+              onOpenChange={setHermesOpen}
+              promptRequest={promptRequest}
+            />
           </>
         ) : null}
       </div>

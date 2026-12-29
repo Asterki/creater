@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { api, errorMessage } from "../api";
+import { movesFor, type ThinkingMoveId } from "../lib/thinkingMoves";
 import {
   NODE_TYPES,
   type LinkRel,
@@ -32,6 +33,7 @@ interface SidePanelProps {
   onStartLink: (nodeId: string) => void;
   onChanged: () => void;
   onError: (message: string) => void;
+  onThinkingMove: (moveId: ThinkingMoveId) => void;
 }
 
 export function SidePanel({
@@ -44,6 +46,7 @@ export function SidePanel({
   onStartLink,
   onChanged,
   onError,
+  onThinkingMove,
 }: SidePanelProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -195,6 +198,23 @@ export function SidePanel({
     }, "Could not delete node").catch(() => undefined);
   }
 
+  function handleAcceptDraft() {
+    if (!node) return;
+    run(async () => {
+      await api.patchNode(node.id, { draft: false });
+      onChanged();
+    }, "Could not accept draft").catch(() => undefined);
+  }
+
+  function handleDiscardDraft() {
+    if (!node) return;
+    run(async () => {
+      await api.deleteNode(node.id);
+      onChanged();
+      onSelectNode(node.parent ?? null);
+    }, "Could not discard draft").catch(() => undefined);
+  }
+
   return (
     <aside className="side-panel" aria-label="Node details">
       <div className="panel-header">
@@ -236,6 +256,27 @@ export function SidePanel({
             <div className="node-id" title="Node id">
               {node.id}
             </div>
+            {node.draft && (
+              <div className="quick-actions" role="group" aria-label="Draft review">
+                <span className="muted small-text">Draft ready for review.</span>
+                <button
+                  type="button"
+                  className="button primary small"
+                  onClick={handleAcceptDraft}
+                  disabled={busy}
+                >
+                  Accept draft
+                </button>
+                <button
+                  type="button"
+                  className="button danger small"
+                  onClick={handleDiscardDraft}
+                  disabled={busy}
+                >
+                  Discard draft
+                </button>
+              </div>
+            )}
             <div className="quick-actions">
               <button
                 className="button secondary small"
@@ -452,6 +493,25 @@ export function SidePanel({
               )}
             </section>
           )}
+
+          <section className="panel-section">
+            <div className="panel-section-head">
+              <h3>Think</h3>
+            </div>
+            <div className="quick-actions" role="group" aria-label="Think">
+              {movesFor("node", node.type).map((move) => (
+                <button
+                  key={move.id}
+                  type="button"
+                  className="button secondary small"
+                  onClick={() => onThinkingMove(move.id)}
+                  disabled={busy || !node.title.trim() || !node.type}
+                >
+                  {move.label}
+                </button>
+              ))}
+            </div>
+          </section>
 
           <section className="panel-section">
             <div className="panel-section-head">

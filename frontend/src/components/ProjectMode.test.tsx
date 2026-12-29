@@ -47,15 +47,20 @@ vi.mock("./GraphCanvas", () => ({
 
 vi.mock("./SidePanel", () => ({
   SidePanel: ({
+    node,
     onStartLink,
     onEditNote,
+    onThinkingMove,
   }: {
+    node: NodeRecord | null;
     onStartLink: (id: string) => void;
     onEditNote: (id: string) => void;
+    onThinkingMove: (moveId: string) => void;
   }) => (
     <>
       <button onClick={() => onStartLink("n-root")}>start link</button>
       <button onClick={() => onEditNote("n-root")}>edit note</button>
+      {node && <button onClick={() => onThinkingMove("expand")}>node expand</button>}
     </>
   ),
 }));
@@ -78,12 +83,19 @@ vi.mock("./HermesDock", () => ({
   HermesDock: ({
     open,
     onOpenChange,
+    promptRequest,
   }: {
     mapId: string;
     open: boolean;
     onOpenChange: (open: boolean) => void;
+    promptRequest?: { id: number; text: string } | null;
   }) => (
     <div data-testid="hermes-dock" data-open={open ? "true" : "false"}>
+      <textarea
+        aria-label="Hermes prompt"
+        readOnly
+        value={promptRequest?.text ?? ""}
+      />
       <button onClick={() => onOpenChange(!open)}>toggle hermes</button>
     </div>
   ),
@@ -258,6 +270,87 @@ describe("ProjectMode Hermes dock", () => {
     await waitFor(() =>
       expect(screen.getByTestId("hermes-dock").dataset.open).toBe("true"),
     );
+  });
+});
+
+describe("ProjectMode thinking moves", () => {
+  beforeEach(() => {
+    vi.mocked(api.getMap)
+      .mockReset()
+      .mockResolvedValue(structuredClone({ ...map, title: "Launch Plan" }));
+    vi.mocked(api.getNode).mockReset().mockResolvedValue(rootRecord);
+  });
+
+  it("opens the Think menu and prefills Hermes with a map move without sending", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    render(
+      <ProjectMode
+        mapId="map"
+        eventTick={0}
+        onExit={vi.fn()}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    const think = screen.getByRole("button", { name: /^think$/i });
+    expect(think).toHaveAttribute("aria-haspopup", "menu");
+    fireEvent.click(think);
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: /find gaps/i }));
+
+    const input = screen.getByLabelText("Hermes prompt") as HTMLTextAreaElement;
+    expect(input.value).toContain("Launch Plan");
+    expect(input.value).toContain("Find gaps");
+    await waitFor(() =>
+      expect(screen.getByTestId("hermes-dock").dataset.open).toBe("true"),
+    );
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  it("prefills Hermes with node context for node moves", async () => {
+    render(
+      <ProjectMode
+        mapId="map"
+        eventTick={0}
+        onExit={vi.fn()}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("select n-root"));
+    await waitFor(() => expect(screen.getByRole("button", { name: /node expand/i })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /node expand/i }));
+    const input = screen.getByLabelText("Hermes prompt") as HTMLTextAreaElement;
+    expect(input.value).toContain("Launch Plan");
+    expect(input.value).toContain("n-root");
+    expect(input.value).toContain("Root");
+    expect(input.value).toContain("Expand");
+  });
+
+  it("closes the Think menu on Escape and outside click", async () => {
+    render(
+      <ProjectMode
+        mapId="map"
+        eventTick={0}
+        onExit={vi.fn()}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /^think$/i }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^think$/i }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 });
 

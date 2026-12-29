@@ -75,6 +75,7 @@ function renderPanel(overrides: Partial<NodeRecord> = {}) {
     onStartLink: vi.fn(),
     onChanged: vi.fn(),
     onError: vi.fn(),
+    onThinkingMove: vi.fn(),
   };
   const current = { ...node, ...overrides };
   render(
@@ -91,6 +92,7 @@ function renderPanel(overrides: Partial<NodeRecord> = {}) {
 describe("SidePanel actions", () => {
   beforeEach(() => {
     vi.mocked(api.patchNode).mockReset().mockResolvedValue(node);
+    vi.mocked(api.deleteNode).mockReset().mockResolvedValue({ deleted: node.id });
     vi.mocked(api.answerQuestion).mockReset().mockResolvedValue({ ...node, status: "answered" });
   });
 
@@ -98,7 +100,7 @@ describe("SidePanel actions", () => {
     const handlers = renderPanel();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /question/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^question$/i }));
     await waitFor(() =>
       expect(api.patchNode).toHaveBeenCalledWith("n-abc123", { type: "question", draft: false }),
     );
@@ -123,5 +125,34 @@ describe("SidePanel actions", () => {
     await waitFor(() =>
       expect(api.answerQuestion).toHaveBeenCalledWith("n-abc123", "Tap once a day."),
     );
+  });
+
+  it("renders node thinking moves and reports the chosen move", () => {
+    const handlers = renderPanel({ type: "question" });
+    fireEvent.click(screen.getByRole("button", { name: /^expand$/i }));
+    expect(handlers.onThinkingMove).toHaveBeenCalledWith("expand");
+  });
+
+  it("accepts and discards a draft node", async () => {
+    const handlers = renderPanel({ draft: true });
+    fireEvent.click(screen.getByRole("button", { name: /accept draft/i }));
+    await waitFor(() =>
+      expect(api.patchNode).toHaveBeenCalledWith("n-abc123", { draft: false }),
+    );
+    await waitFor(() => expect(handlers.onChanged).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: /discard draft/i }));
+    await waitFor(() => expect(api.deleteNode).toHaveBeenCalledWith("n-abc123"));
+    await waitFor(() => expect(handlers.onChanged).toHaveBeenCalledTimes(2));
+  });
+
+  it("reports draft review errors", async () => {
+    vi.mocked(api.patchNode).mockRejectedValueOnce(new Error("disk full"));
+    const handlers = renderPanel({ draft: true });
+    fireEvent.click(screen.getByRole("button", { name: /accept draft/i }));
+    await waitFor(() =>
+      expect(handlers.onError).toHaveBeenCalledWith(expect.stringContaining("disk full")),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("disk full");
   });
 });
