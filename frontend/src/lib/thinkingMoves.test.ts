@@ -6,7 +6,7 @@ it("offers every roadmap thinking move with labels and prompts", () => {
   expect(labels).toEqual(expect.arrayContaining([
     "Expand", "Challenge", "Find missing questions", "Split", "Steelman",
     "Find analogies", "What would change my mind", "Find evidence",
-    "Spar", "Find gaps", "Cluster themes", "Propose structure",
+    "Spar", "Find gaps", "Cluster themes", "Propose structure", "Interview me",
   ]));
   expect(movesFor("node", "question").some((move) => move.id === "challenge")).toBe(true);
   expect(movesFor("map").every((move) => move.scope === "map")).toBe(true);
@@ -22,10 +22,22 @@ it("builds a draft-only prompt with node context", () => {
   expect(prompt).toContain("Do not edit existing nodes");
 });
 
+it("provides an interview map move with its own approval-gated prompt", () => {
+  const interview = movesFor("map").find((move) => move.id === "interview");
+  expect(interview?.label).toBe("Interview me");
+  const prompt = buildThinkingPrompt("interview", { mapTitle: "Battery idea" });
+  expect(prompt).toContain("Battery idea");
+  expect(prompt).toContain("one question at a time");
+  expect(prompt).toContain("Creater MCP tools");
+  expect(prompt).toContain("add_node(..., draft=True)");
+  expect(prompt).toContain("draft=true");
+  expect(prompt).toMatch(/stop for approval before any tool that changes existing nodes/i);
+});
+
 it("includes required instructions and available context in every prompt", () => {
   const ids = new Set(THINKING_MOVES.map((move) => move.id));
-  expect(ids.size).toBe(12);
-  for (const move of THINKING_MOVES) {
+  expect(ids.size).toBe(13);
+  for (const move of THINKING_MOVES.filter((item) => item.id !== "interview")) {
     expect(move.prompt).toBeTypeOf("function");
     const prompt = buildThinkingPrompt(move.id, {
       mapTitle: "Battery idea",

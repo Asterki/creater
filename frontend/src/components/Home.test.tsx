@@ -1,13 +1,14 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Home } from "./Home";
 import { api } from "../api";
-import type { MapRecord } from "../types";
+import type { MapRecord, MapSummary, OpenQuestion } from "../types";
 
 vi.mock("../api", () => ({
   api: {
     listMaps: vi.fn(),
     createMap: vi.fn(),
+    listQuestions: vi.fn(),
   },
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
@@ -22,6 +23,41 @@ const created: MapRecord = {
   seed: "",
   nodes: [],
 };
+
+const shapingMap: MapSummary = {
+  id: "shaping-map",
+  title: "Active idea",
+  status: "shaping",
+  created: "2026-12-29T00:00:00Z",
+  updated: "2026-12-29T00:00:00Z",
+  tags: [],
+  node_count: 2,
+};
+
+const parkedMap: MapSummary = {
+  id: "parked-map",
+  title: "Parked idea",
+  status: "parked",
+  created: "2026-12-28T00:00:00Z",
+  updated: "2026-12-28T00:00:00Z",
+  tags: [],
+  node_count: 1,
+};
+
+const openQuestion: OpenQuestion = {
+  id: "q-open",
+  map_id: "shaping-map",
+  map_title: "Active idea",
+  title: "Which battery chemistry?",
+  snippet: "Safety versus range.",
+  created: "2026-12-27T00:00:00Z",
+};
+
+function resetApi() {
+  vi.mocked(api.listMaps).mockReset().mockResolvedValue([]);
+  vi.mocked(api.createMap).mockReset().mockResolvedValue(created);
+  vi.mocked(api.listQuestions).mockReset().mockResolvedValue([]);
+}
 
 function renderHome() {
   const onOpenMap = vi.fn();
@@ -42,8 +78,7 @@ function renderHome() {
 
 describe("Home map creation", () => {
   beforeEach(() => {
-    vi.mocked(api.listMaps).mockReset().mockResolvedValue([]);
-    vi.mocked(api.createMap).mockReset().mockResolvedValue(created);
+    resetApi();
   });
 
   it("opens map setup options from a chevron-only toggle", async () => {
@@ -148,7 +183,7 @@ describe("Home map creation", () => {
 
 describe("Home settings", () => {
   beforeEach(() => {
-    vi.mocked(api.listMaps).mockReset().mockResolvedValue([]);
+    resetApi();
   });
 
   it("opens settings from the landing header", async () => {
@@ -161,13 +196,76 @@ describe("Home settings", () => {
 
 describe("Home questions", () => {
   beforeEach(() => {
-    vi.mocked(api.listMaps).mockReset().mockResolvedValue([]);
+    resetApi();
   });
 
   it("opens the global questions page from the landing header", async () => {
     const { onOpenQuestions } = renderHome();
     await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
     fireEvent.click(screen.getByRole("button", { name: /questions/i }));
+    expect(onOpenQuestions).toHaveBeenCalled();
+  });
+});
+
+describe("Home revisit", () => {
+  beforeEach(() => {
+    resetApi();
+  });
+
+  it("shows parked maps and open questions without duplicating parked maps in Maps", async () => {
+    vi.mocked(api.listMaps).mockResolvedValue([shapingMap, parkedMap]);
+    vi.mocked(api.listQuestions).mockResolvedValue([openQuestion]);
+    const { onOpenMap } = renderHome();
+
+    expect(await screen.findByRole("heading", { name: "Revisit" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Which battery chemistry\?/ })).toBeInTheDocument();
+    expect(screen.getAllByText("Parked idea")).toHaveLength(1);
+    const mapsSection = screen.getByRole("region", { name: "Maps" });
+    expect(within(mapsSection).getByText("Active idea")).toBeInTheDocument();
+    expect(within(mapsSection).queryByText("Parked idea")).not.toBeInTheDocument();
+    const revisitSection = screen.getByRole("region", { name: "Revisit" });
+    expect(within(revisitSection).getByText("Parked idea")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Parked idea/ }));
+    expect(onOpenMap).toHaveBeenCalledWith("parked-map");
+    fireEvent.click(screen.getByRole("button", { name: /Which battery chemistry\?/ }));
+    expect(onOpenMap).toHaveBeenCalledWith("shaping-map", "q-open");
+  });
+
+  it("caps revisited questions at the three oldest unique ids", async () => {
+    const questions = [1, 2, 3, 4].map((index) => ({
+      ...openQuestion,
+      id: `q-${index}`,
+      title: `Question ${index}`,
+    }));
+    vi.mocked(api.listQuestions).mockResolvedValue([
+      questions[0],
+      questions[1],
+      questions[0],
+      questions[2],
+      questions[3],
+    ]);
+    renderHome();
+
+    expect(await screen.findByText("Question 3")).toBeInTheDocument();
+    expect(screen.getByText("Question 1")).toBeInTheDocument();
+    expect(screen.queryByText("Question 4")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Question 1")).toHaveLength(1);
+  });
+
+  it("hides Revisit when there are no parked maps or open questions", async () => {
+    vi.mocked(api.listMaps).mockResolvedValue([shapingMap]);
+    renderHome();
+
+    expect(await screen.findByText("Active idea")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Revisit" })).not.toBeInTheDocument();
+  });
+
+  it("opens the global questions page from Revisit", async () => {
+    vi.mocked(api.listQuestions).mockResolvedValue([openQuestion]);
+    const { onOpenQuestions } = renderHome();
+    await screen.findByRole("heading", { name: "Revisit" });
+    fireEvent.click(screen.getByRole("button", { name: "Open questions" }));
     expect(onOpenQuestions).toHaveBeenCalled();
   });
 });

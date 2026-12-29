@@ -14,7 +14,8 @@ export type ThinkingMoveId =
   | "spar"
   | "gaps"
   | "cluster"
-  | "structure";
+  | "structure"
+  | "interview";
 
 export interface ThinkingMoveContext {
   mapTitle: string;
@@ -53,7 +54,22 @@ function move(
   return { id, label, scope, prompt: (context) => composePrompt(instruction, context) };
 }
 
+function interviewPrompt(context: ThinkingMoveContext): string {
+  return [
+    `Map: ${context.mapTitle}`,
+    "Interview me one question at a time about this map.",
+    "Use Creater MCP tools to record and answer nodes, creating draft nodes with add_node(..., draft=True) and keeping every new node draft=true.",
+    "Stop for approval before any tool that changes existing nodes; never approve on my behalf.",
+  ].join("\n");
+}
+
 export const THINKING_MOVES: ThinkingMove[] = [
+  {
+    id: "interview",
+    label: "Interview me",
+    scope: "map",
+    prompt: interviewPrompt,
+  },
   move("expand", "Expand", "node", "Expand this node into distinct sub-points and implications."),
   move("challenge", "Challenge", "node", "Challenge the assumptions and reasoning in this node."),
   move("missing-questions", "Find missing questions", "node", "Identify the missing questions this node raises."),

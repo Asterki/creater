@@ -3,7 +3,7 @@ import { ArrowRight, ChevronDown, CircleHelp, LoaderCircle, Plus, Settings } fro
 import { api, errorMessage } from "../api";
 import { deriveTitle, formatDate } from "../lib/format";
 import type { Theme } from "../theme";
-import type { MapStatus, MapSummary } from "../types";
+import type { MapStatus, MapSummary, OpenQuestion } from "../types";
 import { NodeTypeIcon } from "./NodeTypeIcon";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -71,7 +71,7 @@ function MapGlyph({ seed }: { seed: string }) {
 
 interface HomeProps {
   eventTick: number;
-  onOpenMap: (mapId: string) => void;
+  onOpenMap: (mapId: string, focusNodeId?: string) => void;
   onOpenSettings: () => void;
   onOpenQuestions: () => void;
   theme: Theme;
@@ -87,6 +87,7 @@ export function Home({
   onToggleTheme,
 }: HomeProps) {
   const [maps, setMaps] = useState<MapSummary[]>([]);
+  const [questions, setQuestions] = useState<OpenQuestion[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -100,6 +101,12 @@ export function Home({
 
   useEffect(() => {
     let cancelled = false;
+    let mapsFailed = false;
+    let questionsFailed = false;
+    let mapsError: unknown = null;
+    const showErrorIfBothFailed = () => {
+      if (!cancelled && mapsFailed && questionsFailed) setLoadError(errorMessage(mapsError));
+    };
     api
       .listMaps()
       .then((rows) => {
@@ -108,10 +115,21 @@ export function Home({
         setLoadError(null);
       })
       .catch((error) => {
-        if (!cancelled) setLoadError(errorMessage(error));
+        mapsFailed = true;
+        mapsError = error;
+        showErrorIfBothFailed();
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
+      });
+    api
+      .listQuestions()
+      .then((rows) => {
+        if (!cancelled) setQuestions(rows);
+      })
+      .catch(() => {
+        questionsFailed = true;
+        showErrorIfBothFailed();
       });
     return () => {
       cancelled = true;
@@ -119,6 +137,17 @@ export function Home({
   }, [eventTick]);
 
   const sortedMaps = [...maps].sort((a, b) => b.updated.localeCompare(a.updated));
+  const parkedMaps = sortedMaps.filter((map) => map.status === "parked");
+  const visibleMaps = sortedMaps.filter((map) => map.status !== "parked");
+  const revisitQuestions: OpenQuestion[] = [];
+  const seenQuestionIds = new Set<string>();
+  for (const question of questions) {
+    if (seenQuestionIds.has(question.id)) continue;
+    seenQuestionIds.add(question.id);
+    revisitQuestions.push(question);
+    if (revisitQuestions.length === 3) break;
+  }
+  const showRevisit = parkedMaps.length > 0 || revisitQuestions.length > 0;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -304,9 +333,9 @@ export function Home({
         <section className="maps-panel" aria-labelledby="maps-heading">
           <div className="section-heading maps-heading-row">
             <h2 id="maps-heading">Maps</h2>
-            {!loading && maps.length > 0 && (
+            {!loading && visibleMaps.length > 0 && (
               <span className="maps-count">
-                {maps.length} {maps.length === 1 ? "map" : "maps"}
+                {visibleMaps.length} {visibleMaps.length === 1 ? "map" : "maps"}
               </span>
             )}
           </div>
@@ -321,15 +350,15 @@ export function Home({
               {loadError}
             </p>
           )}
-          {!loading && !loadError && sortedMaps.length === 0 && (
+          {!loading && !loadError && maps.length === 0 && (
             <div className="maps-empty">
               <p className="maps-empty-title">No maps yet.</p>
               <p>Start with an idea above.</p>
             </div>
           )}
-          {!loading && sortedMaps.length > 0 && (
+          {!loading && visibleMaps.length > 0 && (
             <ul className="map-list">
-              {sortedMaps.map((map) => (
+              {visibleMaps.map((map) => (
                 <li key={map.id}>
                   <button className="map-row" onClick={() => onOpenMap(map.id)}>
                     <MapGlyph seed={`${map.id}:${map.title}`} />
@@ -351,6 +380,66 @@ export function Home({
             </ul>
           )}
         </section>
+
+        {!loading && showRevisit && (
+          <section className="maps-panel revisit-panel" aria-labelledby="revisit-heading">
+            <div className="section-heading maps-heading-row">
+              <h2 id="revisit-heading">Revisit</h2>
+              <button type="button" className="button secondary small" onClick={onOpenQuestions}>
+                Open questions
+              </button>
+            </div>
+            <div className="revisit-lists">
+              {parkedMaps.length > 0 && (
+                <ul className="map-list">
+                  {parkedMaps.map((map) => (
+                    <li key={map.id}>
+                      <button className="map-row" onClick={() => onOpenMap(map.id)}>
+                        <MapGlyph seed={`${map.id}:${map.title}`} />
+                        <div className="map-row-main">
+                          <span className="map-row-title">{map.title}</span>
+                          <span className="map-row-meta">
+                            {map.node_count} {map.node_count === 1 ? "node" : "nodes"}
+                            <span className="meta-dot" aria-hidden="true">
+                              ·
+                            </span>
+                            updated {formatDate(map.updated)}
+                          </span>
+                        </div>
+                        <span className={`status-pill map-status-${map.status}`}>
+                          {map.status}
+                        </span>
+                        <ArrowRight size={17} className="map-row-arrow" aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {revisitQuestions.length > 0 && (
+                <ul className="map-list question-list">
+                  {revisitQuestions.map((question) => (
+                    <li key={question.id}>
+                      <button
+                        type="button"
+                        className="question-row"
+                        onClick={() => onOpenMap(question.map_id, question.id)}
+                      >
+                        <span className="question-row-main">
+                          <span className="question-row-map">{question.map_title}</span>
+                          <span className="question-row-title">{question.title}</span>
+                          {question.snippet && (
+                            <span className="question-row-snippet">{question.snippet}</span>
+                          )}
+                        </span>
+                        <ArrowRight size={17} className="map-row-arrow" aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+        )}
       </main>
     </div>
   );

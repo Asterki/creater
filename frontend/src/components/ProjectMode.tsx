@@ -9,6 +9,7 @@ import {
   Package,
   Plus,
   RefreshCw,
+  Split,
   X,
 } from "lucide-react";
 import { api, errorMessage } from "../api";
@@ -28,6 +29,7 @@ import {
   type MapStatus,
   type NodeRecord,
 } from "../types";
+import { DecisionsDialog } from "./DecisionsDialog";
 import { GraphCanvas } from "./GraphCanvas";
 import { HermesDock } from "./HermesDock";
 import { MapHealthDialog } from "./MapHealthDialog";
@@ -86,6 +88,7 @@ export function ProjectMode({
   const [packaging, setPackaging] = useState(false);
   const [packageResult, setPackageResult] = useState<{ path: string; text: string } | null>(null);
   const [healthOpen, setHealthOpen] = useState(false);
+  const [decisionsOpen, setDecisionsOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const refresh = useCallback(() => setLocalTick((tick) => tick + 1), []);
@@ -391,6 +394,15 @@ export function ProjectMode({
             <span>Map health</span>
           </button>
           <button
+            className="topbar-button"
+            onClick={() => setDecisionsOpen(true)}
+            disabled={!mapData}
+            title="Review decisions"
+          >
+            <Split size={15} />
+            <span>Decisions</span>
+          </button>
+          <button
             className="topbar-button package-button"
             onClick={handlePackage}
             disabled={!packageEnabled || packaging}
@@ -629,6 +641,15 @@ export function ProjectMode({
           mapId={mapId}
           open={healthOpen}
           onOpenChange={setHealthOpen}
+          onSelectNode={selectNode}
+        />
+      )}
+
+      {mapData && (
+        <DecisionsDialog
+          mapId={mapId}
+          open={decisionsOpen}
+          onOpenChange={setDecisionsOpen}
           onSelectNode={selectNode}
         />
       )}

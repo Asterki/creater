@@ -2265,6 +2265,71 @@ select {
   max-height: min(88vh, 860px);
 }
 
+.decisions-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: min(88vh, 860px);
+}
+
+.decision-list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+}
+
+.decision-list li {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.decision-list li:last-child {
+  border-bottom: none;
+}
+
+.decision-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 12px 14px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  transition: background-color 140ms ease;
+}
+
+.decision-row:hover {
+  background: var(--canvas-subtle);
+}
+
+.decision-row-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.decision-row-title {
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.decision-row-snippet {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--on-surface-muted);
+  overflow-wrap: anywhere;
+}
+
 .package-path-row {
   display: flex;
   align-items: baseline;
@@ -3093,4 +3158,16 @@ select {
 .questions-empty {
   font-size: 13px;
   color: var(--on-surface-muted);
+}
+
+/* ---------- Revisit ---------- */
+
+.revisit-panel {
+  margin-top: 36px;
+}
+
+.revisit-lists {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
