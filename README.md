@@ -108,6 +108,27 @@ the rest of Creater stays fully usable. Tool approvals are surfaced as
   the side panel. Accept clears the draft flag; Discard deletes the node and
   reports API errors (such as nodes with children).
 
+## Relations, tags, and map health
+
+- **Link relations** — the canvas link bar offers sentence-case buttons for the
+  full vocabulary: leads to, depends on, blocks, supports, answers, source of,
+  opposes, assumes, alternative to, questions, and related to. The same
+  relations are accepted by REST, store validation, and MCP `link_nodes`;
+  unknown relations fail with 400.
+- **Node tags** — the side panel shows tags under the node title and id, with
+  **Edit tags** opening an inline comma-separated input (for example
+  `work, urgent`); saving an empty input clears all tags. Tags live in node
+  frontmatter as `tags`, trimmed and deduplicated while preserving case, with
+  at most 12 tags of 32 characters each. Existing files without tags load with
+  no tags; no data migration or new dependencies are required.
+- **Map health** — **Map health** in the project top bar opens a dialog with
+  counts and lists for contradictions (distinct node pairs linked both
+  `supports` and `opposes`, reported once), orphans (non-center nodes with no
+  children and no cross-links), and open questions (active or parked question
+  nodes). Rejected nodes are excluded. Selecting a node in the dialog selects
+  it on the canvas and closes the dialog. The same report is available at
+  `GET /api/maps/{map_id}/health` and through the MCP `map_health` tool.
+
 ## Tests and Make targets
 
 ```sh

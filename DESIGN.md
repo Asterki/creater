@@ -90,9 +90,10 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   with a slow dash/drift motion (hidden below 1280px and reduced-motion safe).
   Mobile keeps the same centered column with tighter spacing.
 - **Project mode:** 52px top bar (back, map title, status select, Graveyard,
-  Package, Think menu, Hermes, theme toggle); full-bleed graph canvas below;
-  420px right side panel for node details; dialogs overlay the canvas. The
-  Think menu is a raised surface with border, 6px radius and `--shadow-md`.
+  Map health, Package, Think menu, Hermes, theme toggle); full-bleed graph
+  canvas below; 420px right side panel for node details; dialogs overlay the
+  canvas. The Think menu is a raised surface with border, 6px radius and
+  `--shadow-md`.
 - **Mobile project mode (<= 720px):** top bar wraps the map title under the
   controls; button labels collapse to icons; the side panel fills the viewport.
 - The canvas uses a themed dot grid as spatial reference. Parent edges are solid
@@ -108,7 +109,9 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   of icon+label buttons, not a dropdown; status changes are direct buttons.
   Draft nodes show an **Accept draft** / **Discard draft** review row above the
   quick actions, and a **Think** section offers node thinking moves as direct
-  secondary buttons.
+  secondary buttons. A compact tags row under the title and node id shows tag
+  labels or `None`; **Edit tags** swaps in a comma-separated input with Save
+  and Cancel.
 - **Theme toggle:** 32px bordered icon button, same height and radius as other
   top-bar controls.
 - **Inputs and selects:** 1px border, raised fill, accent focus ring; labels
@@ -128,14 +131,20 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   Autosave debounces 700ms and flushes on Back, Escape, visibility change and
   unmount; a failed save keeps the draft open with Retry save.
 - **Canvas linking and motion:** Link puts the canvas in link mode; clicking a
-  target node shows relation buttons. Selecting a node pans it into the visible
-  area beside the 420px panel. Dragging pushes overlapping neighbours apart;
-  **Tidy layout** restores a clean radial layout and fits the view.
+  target node shows sentence-case relation buttons for the full vocabulary
+  (leads to, depends on, blocks, supports, answers, source of, opposes,
+  assumes, alternative to, questions, related to). Selecting a node pans it
+  into the visible area beside the 420px panel. Dragging pushes overlapping
+  neighbours apart; **Tidy layout** restores a clean radial layout and fits
+  the view.
 - **Badges and pills:** compact, sentence case, soft semantic fill and border;
   mono for counts and identifiers.
 - **Dialogs:** compact centred modal over the themed scrim with a header,
   message and right-aligned actions. The package dialog shows output on the
-  subtle surface with Copy.
+  subtle surface with Copy. The **Map health** dialog shows counted sections
+  for Contradictions (node pair plus reason), Orphans, and Open questions;
+  node titles are buttons that select the node on the canvas and close the
+  dialog, and empty sections read `None.`
 - **Markdown:** sans headings, mono inline code and fenced blocks on the subtle
   surface; links use the accent.
 - **Empty states:** a dashed neutral container with one line of direction. An
