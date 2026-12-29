@@ -142,6 +142,66 @@ def test_node_tags_patch_validation_and_update(tmp_path):
         assert client.get(f"/api/nodes/{center['id']}").json()["tags"] == []
 
 
+def test_map_health_detects_contradictions_and_orphans(tmp_path):
+    data = tmp_path / "health"
+    app = create_app(Settings(data=data, port=8000, mcp_token=None), store=Store(data))
+    with TestClient(app) as client:
+        created = client.post("/api/maps", json={"title": "Health", "seed": "seed"}).json()
+        map_id = created["id"]
+
+        def add(**payload):
+            response = client.post(f"/api/maps/{map_id}/nodes", json=payload)
+            assert response.status_code == 200
+            return response.json()
+
+        center = add(type="idea", title="Center", parent=None)
+        n1 = add(type="concept", title="Child", parent=center["id"])
+        left = add(type="concept", title="Alpha", parent=center["id"])
+        right = add(type="concept", title="Beta", parent=center["id"])
+        leaf = add(type="concept", title="Unlinked leaf", parent=center["id"])
+        question = add(type="question", title="Active question", parent=center["id"])
+        parked = add(type="question", title="Parked question", parent=center["id"])
+        rejected = add(type="question", title="Rejected question", parent=center["id"])
+        assert client.patch(
+            f"/api/nodes/{parked['id']}", json={"status": "parked"}
+        ).status_code == 200
+
+        rejected_update = client.patch(
+            f"/api/nodes/{rejected['id']}",
+            json={"status": "rejected", "rejected_reason": "Settled elsewhere"},
+        )
+        assert rejected_update.status_code == 200
+        assert client.post(
+            "/api/links", json={"from": left["id"], "to": right["id"], "rel": "supports"}
+        ).status_code == 200
+        assert client.post(
+            "/api/links", json={"from": right["id"], "to": left["id"], "rel": "opposes"}
+        ).status_code == 200
+
+        response = client.get(f"/api/maps/{map_id}/health")
+        assert response.status_code == 200
+        health = response.json()
+
+        assert len(health["contradictions"]) == 1
+        contradiction = health["contradictions"][0]
+        assert contradiction["reason"] == "Supports and opposes each other"
+        assert {contradiction["left"]["id"], contradiction["right"]["id"]} == {left["id"], right["id"]}
+        assert set(contradiction["left"]) == {"id", "title", "type", "status", "snippet"}
+        assert set(contradiction["right"]) == {"id", "title", "type", "status", "snippet"}
+
+        orphan_ids = {node["id"] for node in health["orphans"]}
+        assert leaf["id"] in orphan_ids
+        assert center["id"] not in orphan_ids
+        assert set(health["orphans"][0]) == {"id", "title", "type", "status", "snippet"}
+
+        assert [node["title"] for node in health["open_questions"]] == [
+            "Active question",
+            "Parked question",
+        ]
+        assert question["id"] == health["open_questions"][0]["id"]
+        assert n1["id"] not in {node["id"] for node in health["open_questions"]}
+
+
 def test_link_supports_richer_relations(tmp_path):
     data = tmp_path / "richer-links"
     app = create_app(Settings(data=data, port=8000, mcp_token=None), store=Store(data))

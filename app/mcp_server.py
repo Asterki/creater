@@ -48,6 +48,11 @@ def build_mcp(store: Store) -> FastMCP:
         return result(lambda: store.get_graveyard(map_id))
 
     @server.tool()
+    def map_health(map_id: str) -> dict[str, Any]:
+        """Report open questions, orphan nodes, and contradictory links."""
+        return result(lambda: store.map_health(map_id))
+
+    @server.tool()
     def create_map(title: str, seed: str) -> dict[str, Any]:
         """Create a shaping map from a title and seed paragraph."""
         return result(lambda: store.create_map(title, seed))

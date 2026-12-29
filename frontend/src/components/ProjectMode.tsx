@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Activity,
   ArrowLeft,
   Bot,
   Ghost,
@@ -29,6 +30,7 @@ import {
 } from "../types";
 import { GraphCanvas } from "./GraphCanvas";
 import { HermesDock } from "./HermesDock";
+import { MapHealthDialog } from "./MapHealthDialog";
 import { NoteEditorPage } from "./NoteEditorPage";
 import { PackageDialog } from "./PackageDialog";
 import { SidePanel } from "./SidePanel";
@@ -80,6 +82,7 @@ export function ProjectMode({
   const thinkMenuRef = useRef<HTMLDivElement | null>(null);
   const [packaging, setPackaging] = useState(false);
   const [packageResult, setPackageResult] = useState<{ path: string; text: string } | null>(null);
+  const [healthOpen, setHealthOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const refresh = useCallback(() => setLocalTick((tick) => tick + 1), []);
@@ -366,6 +369,15 @@ export function ProjectMode({
             {rejectedCount > 0 && <span className="count-badge">{rejectedCount}</span>}
           </button>
           <button
+            className="topbar-button"
+            onClick={() => setHealthOpen(true)}
+            disabled={!mapData}
+            title="Check map health"
+          >
+            <Activity size={15} />
+            <span>Map health</span>
+          </button>
+          <button
             className="topbar-button package-button"
             onClick={handlePackage}
             disabled={!packageEnabled || packaging}
@@ -598,6 +610,15 @@ export function ProjectMode({
           </>
         ) : null}
       </div>
+
+      {mapData && (
+        <MapHealthDialog
+          mapId={mapId}
+          open={healthOpen}
+          onOpenChange={setHealthOpen}
+          onSelectNode={selectNode}
+        />
+      )}
 
       {packageResult && (
         <PackageDialog

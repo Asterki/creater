@@ -176,6 +176,11 @@ def _summary(node: dict[str, Any]) -> dict[str, Any]:
     return summary
 
 
+def _health_entry(node: dict[str, Any]) -> dict[str, Any]:
+    summary = _summary(node)
+    return {key: summary[key] for key in ("id", "title", "type", "status", "snippet")}
+
+
 def _brief_section(body: str, names: set[str]) -> str:
     lines = body.splitlines()
     heading_re = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -474,6 +479,64 @@ class Store:
             nodes = self._read_nodes(map_id)
             self._validate_graph(map_id, nodes)
             return self._map_record(map_id, metadata, body, nodes)
+
+    def map_health(self, map_id: str) -> dict[str, Any]:
+        with self._lock:
+            self._read_map(map_id)
+            nodes = self._read_nodes(map_id)
+            self._validate_graph(map_id, nodes)
+            considered = [node for node in nodes if node["status"] != "rejected"]
+            by_id = {node["id"]: node for node in considered}
+            children: dict[str, set[str]] = {}
+            links: dict[str, set[str]] = {}
+            rels: dict[tuple[str, str], set[str]] = {}
+            for node in considered:
+                parent = node.get("parent")
+                if parent in by_id:
+                    children.setdefault(parent, set()).add(node["id"])
+                for edge in node["edges"]:
+                    target = edge["to"]
+                    if target not in by_id:
+                        continue
+                    links.setdefault(node["id"], set()).add(target)
+                    links.setdefault(target, set()).add(node["id"])
+                    pair = (node["id"], target) if node["id"] < target else (target, node["id"])
+                    rels.setdefault(pair, set()).add(edge["rel"])
+
+            contradictions = [
+                {
+                    "left": _health_entry(by_id[left_id]),
+                    "right": _health_entry(by_id[right_id]),
+                    "reason": "Supports and opposes each other",
+                }
+                for (left_id, right_id), pair_rels in rels.items()
+                if {"supports", "opposes"} <= pair_rels
+            ]
+            contradictions.sort(
+                key=lambda item: (item["left"]["title"], item["right"]["title"])
+            )
+
+            orphans = []
+            for node in considered:
+                if node["type"] == "idea" and node.get("parent") is None:
+                    continue
+                if children.get(node["id"]) or links.get(node["id"]):
+                    continue
+                orphans.append(_health_entry(node))
+            orphans.sort(key=lambda item: item["title"])
+
+            open_questions = [
+                _health_entry(node)
+                for node in considered
+                if node["type"] == "question" and node["status"] in {"active", "parked"}
+            ]
+            open_questions.sort(key=lambda item: item["title"])
+
+            return {
+                "open_questions": open_questions,
+                "orphans": orphans,
+                "contradictions": contradictions,
+            }
 
     def create_map(
         self,

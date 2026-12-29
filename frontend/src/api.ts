@@ -8,9 +8,30 @@ import type {
   MapStatus,
   MapSummary,
   NodeRecord,
+  NodeStatus,
   NodeSummary,
   NodeType,
 } from "./types";
+
+export interface MapHealthNode {
+  id: string;
+  title: string;
+  type: NodeType;
+  status: NodeStatus;
+  snippet: string;
+}
+
+export interface MapHealthContradiction {
+  left: MapHealthNode;
+  right: MapHealthNode;
+  reason: string;
+}
+
+export interface MapHealth {
+  open_questions: MapHealthNode[];
+  orphans: MapHealthNode[];
+  contradictions: MapHealthContradiction[];
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
@@ -56,6 +77,8 @@ export const api = {
       body: JSON.stringify({ title, seed, ...options }),
     }),
   getMap: (mapId: string) => request<MapRecord>(`/api/maps/${encodeURIComponent(mapId)}`),
+  getMapHealth: (mapId: string) =>
+    request<MapHealth>(`/api/maps/${encodeURIComponent(mapId)}/health`),
   patchMap: (mapId: string, changes: { status?: MapStatus; tags?: string[] }) =>
     request<Omit<MapRecord, "seed" | "nodes">>(`/api/maps/${encodeURIComponent(mapId)}`, {
       method: "PATCH",

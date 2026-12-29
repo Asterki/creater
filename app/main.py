@@ -105,6 +105,10 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
     async def patch_map(map_id: str, payload: dict[str, Any]):
         return store.update_map(map_id, payload)
 
+    @app.get("/api/maps/{map_id}/health")
+    async def map_health(map_id: str):
+        return store.map_health(map_id)
+
     @app.post("/api/maps/{map_id}/nodes")
     async def add_node(map_id: str, payload: dict[str, Any]):
         return store.add_node(
