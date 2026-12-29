@@ -9,6 +9,7 @@ import {
   Package,
   Plus,
   RefreshCw,
+  Sparkles,
   Split,
   X,
 } from "lucide-react";
@@ -36,6 +37,7 @@ import { MapHealthDialog } from "./MapHealthDialog";
 import { NoteEditorPage } from "./NoteEditorPage";
 import { PackageDialog } from "./PackageDialog";
 import { SidePanel } from "./SidePanel";
+import { SynthesisDialog } from "./SynthesisDialog";
 import { ThemeToggle } from "./ThemeToggle";
 
 interface ProjectModeProps {
@@ -89,6 +91,7 @@ export function ProjectMode({
   const [packageResult, setPackageResult] = useState<{ path: string; text: string } | null>(null);
   const [healthOpen, setHealthOpen] = useState(false);
   const [decisionsOpen, setDecisionsOpen] = useState(false);
+  const [synthesizeOpen, setSynthesizeOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const refresh = useCallback(() => setLocalTick((tick) => tick + 1), []);
@@ -403,6 +406,15 @@ export function ProjectMode({
             <span>Decisions</span>
           </button>
           <button
+            className="topbar-button"
+            onClick={() => setSynthesizeOpen(true)}
+            disabled={!mapData}
+            title="Synthesize map"
+          >
+            <Sparkles size={15} />
+            <span>Synthesize</span>
+          </button>
+          <button
             className="topbar-button package-button"
             onClick={handlePackage}
             disabled={!packageEnabled || packaging}
@@ -651,6 +663,16 @@ export function ProjectMode({
           open={decisionsOpen}
           onOpenChange={setDecisionsOpen}
           onSelectNode={selectNode}
+        />
+      )}
+
+      {mapData && (
+        <SynthesisDialog
+          map={mapData}
+          open={synthesizeOpen}
+          onOpenChange={setSynthesizeOpen}
+          onChanged={refresh}
+          onError={(message) => showToast(message, "error")}
         />
       )}
 

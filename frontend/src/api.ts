@@ -13,6 +13,8 @@ import type {
   NodeSummary,
   NodeType,
   OpenQuestion,
+  SynthesisResult,
+  SynthesisStyle,
 } from "./types";
 
 export interface MapHealthNode {
@@ -97,6 +99,14 @@ export const api = {
   packageMap: (mapId: string) =>
     request<{ path: string; text: string }>(`/api/maps/${encodeURIComponent(mapId)}/package`, {
       method: "POST",
+    }),
+  synthesizeMap: (
+    mapId: string,
+    options?: { node_ids?: string[]; style?: SynthesisStyle },
+  ) =>
+    request<SynthesisResult>(`/api/maps/${encodeURIComponent(mapId)}/synthesis`, {
+      method: "POST",
+      body: JSON.stringify(options ?? {}),
     }),
   getNode: (nodeId: string) => request<NodeRecord>(`/api/nodes/${encodeURIComponent(nodeId)}`),
   patchNode: (nodeId: string, changes: Record<string, unknown>) =>

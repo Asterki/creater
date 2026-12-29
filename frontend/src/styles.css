@@ -2265,6 +2265,100 @@ select {
   max-height: min(88vh, 860px);
 }
 
+.synthesis-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 100%);
+  max-height: min(88vh, 860px);
+  overflow: hidden;
+}
+
+.synthesis-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.synthesis-nodes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.synthesis-nodes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.synthesis-nodes-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.synthesis-node-groups {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+}
+
+.synthesis-node-group {
+  padding: 8px 12px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.synthesis-node-group:last-child {
+  border-bottom: none;
+}
+
+.synthesis-node-group h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--on-surface-muted);
+}
+
+.synthesis-node-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.synthesis-node-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.synthesis-preview {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 14px;
+}
+
+.synthesis-output {
+  min-height: 120px;
+  max-height: 260px;
+  margin-top: 0;
+}
+
+.synthesis-preview-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+
 .decisions-dialog {
   display: flex;
   flex-direction: column;

@@ -19,6 +19,7 @@ vi.mock("../api", () => ({
     addNode: vi.fn(),
     linkNodes: vi.fn(),
     unlinkNodes: vi.fn(),
+    synthesizeMap: vi.fn(),
   },
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
@@ -437,6 +438,28 @@ describe("ProjectMode exit guard", () => {
     expect(exitSpy).not.toHaveBeenCalled();
     expect(pushSpy).toHaveBeenCalledWith({ createrProject: true }, "");
     pushSpy.mockRestore();
+  });
+});
+
+describe("ProjectMode synthesis", () => {
+  beforeEach(() => {
+    vi.mocked(api.getMap).mockReset().mockResolvedValue(structuredClone(map));
+    vi.mocked(api.getNode).mockReset().mockResolvedValue(rootRecord);
+  });
+
+  it("opens the synthesize dialog from the top bar", async () => {
+    render(
+      <ProjectMode
+        mapId="map"
+        eventTick={0}
+        onExit={vi.fn()}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /^synthesize$/i }));
+    expect(screen.getByRole("heading", { name: "Synthesize" })).toBeInTheDocument();
   });
 });
 

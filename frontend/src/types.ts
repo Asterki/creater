@@ -28,6 +28,11 @@ export type MapStatus = (typeof MAP_STATUSES)[number];
 export type NodeType = (typeof NODE_TYPES)[number];
 export type NodeStatus = (typeof NODE_STATUSES)[number];
 export type LinkRel = (typeof LINK_RELS)[number];
+export type SynthesisStyle = "brief" | "outline" | "decision-memo" | "research-summary";
+
+export interface SynthesisResult {
+  markdown: string;
+}
 
 export interface Edge {
   to: string;
