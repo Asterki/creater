@@ -253,6 +253,14 @@ describe("Home revisit", () => {
     expect(screen.getAllByText("Question 1")).toHaveLength(1);
   });
 
+  it("shows the maps error and no empty state when only maps fail", async () => {
+    vi.mocked(api.listMaps).mockRejectedValue(new Error("maps down"));
+    renderHome();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("maps down");
+    expect(screen.queryByText("No maps yet.")).not.toBeInTheDocument();
+  });
+
   it("hides Revisit when there are no parked maps or open questions", async () => {
     vi.mocked(api.listMaps).mockResolvedValue([shapingMap]);
     renderHome();

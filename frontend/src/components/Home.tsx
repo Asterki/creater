@@ -101,12 +101,6 @@ export function Home({
 
   useEffect(() => {
     let cancelled = false;
-    let mapsFailed = false;
-    let questionsFailed = false;
-    let mapsError: unknown = null;
-    const showErrorIfBothFailed = () => {
-      if (!cancelled && mapsFailed && questionsFailed) setLoadError(errorMessage(mapsError));
-    };
     api
       .listMaps()
       .then((rows) => {
@@ -115,9 +109,7 @@ export function Home({
         setLoadError(null);
       })
       .catch((error) => {
-        mapsFailed = true;
-        mapsError = error;
-        showErrorIfBothFailed();
+        if (!cancelled) setLoadError(errorMessage(error));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -128,8 +120,7 @@ export function Home({
         if (!cancelled) setQuestions(rows);
       })
       .catch(() => {
-        questionsFailed = true;
-        showErrorIfBothFailed();
+        // Questions are optional on the landing page; maps still render if this fails.
       });
     return () => {
       cancelled = true;
