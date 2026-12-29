@@ -157,6 +157,28 @@ the rest of Creater stays fully usable. Tool approvals are surfaced as
   map at that node. Parked maps live only in Revisit on the landing page, not
   in the main Maps list.
 
+## Synthesis, outcomes, and templates
+
+- **Synthesis** — **Synthesize** in the project top bar opens a dialog to
+  generate deterministic Markdown from the map without Hermes or an LLM.
+  Choose a format — Brief, Outline, Decision memo, or Research summary — and
+  pick nodes from the checklist, grouped by parent, with **Select all** and
+  **Clear** (rejected nodes are excluded and all others start selected).
+  **Preview synthesis** renders the Markdown with a Sources section listing
+  each included node id, plus **Copy Markdown** and **Download .md**. The same
+  output is available at `POST /api/maps/{map_id}/synthesis` with
+  `{node_ids?: string[], style?: string}` returning `{markdown}`, and through
+  the MCP `synthesize_map` tool.
+- **Outcome notes** — the same dialog has an **Outcome note** textarea
+  prefilled from the map's `outcome` field; **Save outcome** persists it
+  through `PATCH /api/maps/{map_id}` with `{outcome}` (trimmed, up to 20,000
+  characters) and the MCP `set_map_outcome` tool. Older maps without an
+  outcome load with an empty string.
+- **Starter templates** — **Map options** on the landing composer includes a
+  **Template** select with None, Decision, Research question, and Project
+  brief. Choosing a template fills the working title, idea seed, tags, and
+  status (shaping); editing the fields afterwards works as usual.
+
 ## Tests and Make targets
 
 ```sh

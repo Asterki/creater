@@ -85,7 +85,9 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   Questions, Settings and theme toggle on the subtle surface. The workspace is
   a centered single column on the dot-grid canvas: a large two-line "What are
   we creating today?" heading, a root-node idea composer with connector ports
-  and optional title disclosure, seed prompt pills, then the maps list as
+  and an options disclosure containing a **Template** select (None, Decision,
+  Research question, Project brief), optional Working title, Status, and Tags,
+  seed prompt pills, then the maps list as
   graph-glyph rows, then a **Revisit** section only when parked maps or open
   questions exist. Revisit lists parked map rows and up to the three oldest
   open questions, with an **Open questions** button; parked maps appear only
@@ -98,7 +100,7 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   question rows showing map title, title, and wrapping snippet. Rows open the
   map with that question selected; the empty state reads `No open questions.`
 - **Project mode:** 52px top bar (back, map title, status select, Graveyard,
-  Map health, Decisions, Package, Think menu, Hermes, theme toggle); full-bleed
+  Map health, Decisions, Synthesize, Package, Think menu, Hermes, theme toggle); full-bleed
   graph canvas below; 420px right side panel for node details; dialogs overlay
   the canvas. The Think menu is a raised surface with border, 6px radius and
   `--shadow-md`.
@@ -156,7 +158,12 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   **Decisions** dialog lists non-rejected decision nodes newest first, each row
   with a decision icon, title, snippet, and status pill; selecting a row
   selects the node and closes the dialog, and the empty state reads
-  `No decisions yet.`
+  `No decisions yet.` The **Synthesize** dialog is a 640px modal with a Format
+  select (Brief, Outline, Decision memo, Research summary), a scrollable node
+  checklist grouped by parent with Select all/Clear and status badges, a
+  mono Markdown preview with Copy Markdown and Download .md, and an Outcome
+  note textarea with Save outcome. Empty outcomes are optional; saving trims
+  and caps at 20,000 characters.
 - **Revisit panel:** sits below Maps and reuses map-list/question-row styling.
   Question rows show map title, question title, and snippet and open the map
   at that node; parked map rows open the map.
