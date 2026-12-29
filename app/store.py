@@ -100,7 +100,22 @@ def _atomic_write(path: Path, contents: str) -> None:
 
 
 def _summary(node: dict[str, Any]) -> dict[str, Any]:
-    return {key: node[key] for key in ("id", "map", "type", "status", "title", "parent", "edges", "draft", "pos")}
+    return {
+        key: node[key]
+        for key in (
+            "id",
+            "map",
+            "type",
+            "status",
+            "title",
+            "parent",
+            "edges",
+            "draft",
+            "pos",
+            "answered_at",
+            "rejected_reason",
+        )
+    }
 
 
 class Store:

@@ -1,19 +1,28 @@
 from __future__ import annotations
 
-import asyncio
 import json
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import Response
 
 from .events import EventHub
 from .mcp_server import build_mcp
 from .settings import Settings
 from .store import NotFound, Store, StoreError
+
+FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+UI_FALLBACK = (
+    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+    "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+    "<title>Creater</title></head><body><h1>Creater</h1>"
+    "<p>The UI has not been built. Run <code>npm install &amp;&amp; npm run build</code> in "
+    "<code>frontend/</code>.</p></body></html>"
+)
 
 
 class MCPBearerMiddleware(BaseHTTPMiddleware):
@@ -94,7 +103,16 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
 
     @app.patch("/api/nodes/{node_id}")
     async def patch_node(node_id: str, payload: dict[str, Any]):
-        return store.update_node(node_id, payload, ui_save=True)
+        content_fields = {"title", "body", "type", "status", "rejected_reason", "draft"}
+        return store.update_node(node_id, payload, ui_save=bool(content_fields & set(payload)))
+
+    @app.delete("/api/nodes/{node_id}")
+    async def delete_node(node_id: str):
+        return store.delete_node(node_id)
+
+    @app.post("/api/nodes/{node_id}/answer")
+    async def answer_question(node_id: str, payload: dict[str, Any]):
+        return store.answer_question(node_id, payload.get("answer", ""))
 
     @app.post("/api/links")
     async def link_nodes(payload: dict[str, Any]):
@@ -116,11 +134,24 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
     async def package_not_implemented(map_id: str):
         return JSONResponse({"error": "not implemented until M4"}, status_code=501)
 
-    @app.get("/", response_class=HTMLResponse)
-    async def spa_placeholder():
-        return HTMLResponse("<!doctype html><title>Creater</title><p>Creater UI placeholder (M2)</p>")
-
     app.mount("/mcp", mcp.streamable_http_app())
+    if (FRONTEND_DIST / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
+
+    @app.get("/favicon.svg", include_in_schema=False)
+    async def favicon():
+        icon = FRONTEND_DIST / "favicon.svg"
+        if icon.is_file():
+            return FileResponse(icon, media_type="image/svg+xml")
+        return JSONResponse({"error": "not found"}, status_code=404)
+
+    @app.get("/", include_in_schema=False)
+    async def spa_index():
+        index = FRONTEND_DIST / "index.html"
+        if index.is_file():
+            return FileResponse(index)
+        return HTMLResponse(UI_FALLBACK)
+
     return app
 
 

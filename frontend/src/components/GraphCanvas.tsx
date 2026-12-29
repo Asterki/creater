@@ -1,0 +1,551 @@
+import {
+  PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Minus, Plus, Scan } from "lucide-react";
+import { api, errorMessage } from "../api";
+import { computeRadialLayout } from "../lib/layout";
+import type { NodeSummary, Point } from "../types";
+import { NodeTypeIcon, StatusGlyph } from "./NodeTypeIcon";
+
+interface GraphCanvasProps {
+  nodes: NodeSummary[];
+  selectedId: string | null;
+  graveyard: boolean;
+  onSelect: (nodeId: string | null) => void;
+  onError: (message: string) => void;
+}
+
+interface Transform {
+  x: number;
+  y: number;
+  k: number;
+}
+
+interface DragState {
+  nodeId: string;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  origin: Point;
+  current: Point;
+  moved: boolean;
+}
+
+interface PanState {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  originX: number;
+  originY: number;
+  moved: boolean;
+}
+
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 2.5;
+const NODE_HALF_W = 104;
+const NODE_HALF_H = 54;
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function hashSign(value: string): number {
+  let hash = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = (hash * 31 + value.charCodeAt(index)) | 0;
+  }
+  return hash % 2 === 0 ? 1 : -1;
+}
+
+export function GraphCanvas({ nodes, selectedId, graveyard, onSelect, onError }: GraphCanvasProps) {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [pending, setPending] = useState<Record<string, Point>>({});
+  const [transform, setTransformState] = useState<Transform>({ x: 0, y: 0, k: 1 });
+  const transformRef = useRef<Transform>({ x: 0, y: 0, k: 1 });
+  const dragRef = useRef<DragState | null>(null);
+  const panRef = useRef<PanState | null>(null);
+  const [panning, setPanning] = useState(false);
+
+  const setTransform = useCallback((updater: Transform | ((prev: Transform) => Transform)) => {
+    setTransformState((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      transformRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const layout = useMemo(() => computeRadialLayout(nodes), [nodes]);
+
+  useEffect(() => {
+    setPending((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      let changed = false;
+      const next: Record<string, Point> = { ...prev };
+      for (const id of keys) {
+        const node = nodes.find((item) => item.id === id);
+        if (!node) {
+          delete next[id];
+          changed = true;
+          continue;
+        }
+        if (
+          node.pos &&
+          Math.abs(node.pos[0] - next[id].x) < 0.5 &&
+          Math.abs(node.pos[1] - next[id].y) < 0.5
+        ) {
+          delete next[id];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [nodes]);
+
+  const positions = useMemo(() => {
+    const result: Record<string, Point> = {};
+    for (const node of nodes) {
+      if (pending[node.id]) result[node.id] = pending[node.id];
+      else if (node.pos) result[node.id] = { x: node.pos[0], y: node.pos[1] };
+      else if (layout[node.id]) result[node.id] = layout[node.id];
+    }
+    return result;
+  }, [nodes, pending, layout]);
+
+  const positionsRef = useRef(positions);
+  positionsRef.current = positions;
+
+  const visibleNodes = useMemo(
+    () => nodes.filter((node) => graveyard || node.status !== "rejected"),
+    [nodes, graveyard],
+  );
+  const visibleById = useMemo(
+    () => new Map(visibleNodes.map((node) => [node.id, node])),
+    [visibleNodes],
+  );
+
+  const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+
+  const parentEdges = useMemo(
+    () =>
+      visibleNodes
+        .filter((node) => node.parent && visibleById.has(node.parent))
+        .map((node) => ({ id: `p-${node.id}`, source: node.parent as string, target: node.id })),
+    [visibleNodes, visibleById],
+  );
+
+  const crossEdges = useMemo(() => {
+    const result: {
+      id: string;
+      source: string;
+      target: string;
+      rel: string;
+      sign: number;
+    }[] = [];
+    for (const node of visibleNodes) {
+      for (const edge of node.edges) {
+        if (!visibleById.has(edge.to)) continue;
+        const id = `x-${node.id}-${edge.to}-${edge.rel}`;
+        result.push({
+          id,
+          source: node.id,
+          target: edge.to,
+          rel: edge.rel,
+          sign: hashSign(id),
+        });
+      }
+    }
+    return result;
+  }, [visibleNodes, visibleById]);
+
+  const highlighted = useMemo(() => {
+    if (!hoveredId) return null;
+    const set = new Set<string>([hoveredId]);
+    let cursor = nodeById.get(hoveredId);
+    while (cursor?.parent) {
+      set.add(cursor.parent);
+      cursor = nodeById.get(cursor.parent);
+    }
+    for (const node of nodes) {
+      if (node.parent === hoveredId) set.add(node.id);
+      for (const edge of node.edges) {
+        if (node.id === hoveredId) set.add(edge.to);
+        if (edge.to === hoveredId) set.add(node.id);
+      }
+    }
+    return set;
+  }, [hoveredId, nodes, nodeById]);
+
+  const isDimmed = (id: string) => highlighted !== null && !highlighted.has(id);
+
+  const fitView = useCallback(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const rect = viewport.getBoundingClientRect();
+    const points = visibleNodes
+      .map((node) => positionsRef.current[node.id])
+      .filter((point): point is Point => Boolean(point));
+    if (points.length === 0) {
+      setTransform({ x: rect.width / 2, y: rect.height / 2, k: 1 });
+      return;
+    }
+    const minX = Math.min(...points.map((point) => point.x)) - NODE_HALF_W - 60;
+    const maxX = Math.max(...points.map((point) => point.x)) + NODE_HALF_W + 60;
+    const minY = Math.min(...points.map((point) => point.y)) - NODE_HALF_H - 50;
+    const maxY = Math.max(...points.map((point) => point.y)) + NODE_HALF_H + 50;
+    const width = Math.max(1, maxX - minX);
+    const height = Math.max(1, maxY - minY);
+    const k = clamp(Math.min((rect.width - 64) / width, (rect.height - 64) / height), 0.3, 1.15);
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
+    setTransform({
+      x: rect.width / 2 - centerX * k,
+      y: rect.height / 2 - centerY * k,
+      k,
+    });
+  }, [visibleNodes, setTransform]);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => fitView());
+    return () => cancelAnimationFrame(frame);
+    // Fit once when the canvas mounts for a map.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      const pointerX = event.clientX - rect.left;
+      const pointerY = event.clientY - rect.top;
+      const factor = Math.exp(-event.deltaY * 0.0014);
+      setTransform((prev) => {
+        const k = clamp(prev.k * factor, MIN_ZOOM, MAX_ZOOM);
+        const ratio = k / prev.k;
+        return {
+          k,
+          x: pointerX - (pointerX - prev.x) * ratio,
+          y: pointerY - (pointerY - prev.y) * ratio,
+        };
+      });
+    };
+    viewport.addEventListener("wheel", onWheel, { passive: false });
+    return () => viewport.removeEventListener("wheel", onWheel);
+  }, [setTransform]);
+
+  const zoomBy = useCallback(
+    (factor: number) => {
+      const viewport = viewportRef.current;
+      if (!viewport) return;
+      const rect = viewport.getBoundingClientRect();
+      const centerX = rect.width / 2;
+      const centerY = rect.height / 2;
+      setTransform((prev) => {
+        const k = clamp(prev.k * factor, MIN_ZOOM, MAX_ZOOM);
+        const ratio = k / prev.k;
+        return {
+          k,
+          x: centerX - (centerX - prev.x) * ratio,
+          y: centerY - (centerY - prev.y) * ratio,
+        };
+      });
+    },
+    [setTransform],
+  );
+
+  const handleViewportPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    if ((event.target as HTMLElement).closest(".node-card, .graph-controls")) return;
+    const current = transformRef.current;
+    panRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: current.x,
+      originY: current.y,
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setPanning(true);
+  };
+
+  const handleViewportPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const pan = panRef.current;
+    if (!pan || pan.pointerId !== event.pointerId) return;
+    const dx = event.clientX - pan.startX;
+    const dy = event.clientY - pan.startY;
+    if (!pan.moved && Math.hypot(dx, dy) > 4) pan.moved = true;
+    if (pan.moved) {
+      setTransform((prev) => ({ ...prev, x: pan.originX + dx, y: pan.originY + dy }));
+    }
+  };
+
+  const handleViewportPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const pan = panRef.current;
+    if (!pan || pan.pointerId !== event.pointerId) return;
+    panRef.current = null;
+    setPanning(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (!pan.moved) onSelect(null);
+  };
+
+  const handleNodePointerDown = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    nodeId: string,
+  ) => {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    const origin = positionsRef.current[nodeId];
+    if (!origin) return;
+    dragRef.current = {
+      nodeId,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      origin,
+      current: origin,
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const handleNodePointerMove = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    nodeId: string,
+  ) => {
+    const drag = dragRef.current;
+    if (!drag || drag.nodeId !== nodeId || drag.pointerId !== event.pointerId) return;
+    event.stopPropagation();
+    const zoom = transformRef.current.k;
+    const dx = (event.clientX - drag.startX) / zoom;
+    const dy = (event.clientY - drag.startY) / zoom;
+    if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > 4) {
+      drag.moved = true;
+    }
+    if (drag.moved) {
+      const point = { x: drag.origin.x + dx, y: drag.origin.y + dy };
+      drag.current = point;
+      setPending((prev) => ({ ...prev, [nodeId]: point }));
+    }
+  };
+
+  const handleNodePointerUp = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    nodeId: string,
+  ) => {
+    const drag = dragRef.current;
+    if (!drag || drag.nodeId !== nodeId || drag.pointerId !== event.pointerId) return;
+    event.stopPropagation();
+    dragRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (!drag.moved) {
+      onSelect(nodeId);
+      return;
+    }
+    const finalPoint = {
+      x: Math.round(drag.current.x * 10) / 10,
+      y: Math.round(drag.current.y * 10) / 10,
+    };
+    setPending((prev) => ({ ...prev, [nodeId]: finalPoint }));
+    api
+      .patchNode(nodeId, { pos: [finalPoint.x, finalPoint.y] })
+      .catch((error) => {
+        setPending((prev) => {
+          const next = { ...prev };
+          delete next[nodeId];
+          return next;
+        });
+        onError(`Could not save position: ${errorMessage(error)}`);
+      });
+  };
+
+  return (
+    <div
+      ref={viewportRef}
+      className={`graph-viewport${panning ? " is-panning" : ""}`}
+      onPointerDown={handleViewportPointerDown}
+      onPointerMove={handleViewportPointerMove}
+      onPointerUp={handleViewportPointerUp}
+      onPointerCancel={handleViewportPointerUp}
+    >
+      <div
+        className="graph-world"
+        style={{
+          transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.k})`,
+        }}
+      >
+        <svg className="graph-edges" aria-hidden="true">
+          <defs>
+            <marker
+              id="cross-arrow"
+              viewBox="0 0 10 10"
+              refX="8.5"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1 L 9 5 L 0 9 z" fill="#b0553c" />
+            </marker>
+          </defs>
+
+          {parentEdges.map((edge) => {
+            const from = positions[edge.source];
+            const to = positions[edge.target];
+            if (!from || !to) return null;
+            const dim = isDimmed(edge.source) && isDimmed(edge.target);
+            return (
+              <line
+                key={edge.id}
+                x1={from.x}
+                y1={from.y}
+                x2={to.x}
+                y2={to.y}
+                className={`edge-parent${dim ? " is-dimmed" : ""}`}
+              />
+            );
+          })}
+
+          {crossEdges.map((edge) => {
+            const from = positions[edge.source];
+            const to = positions[edge.target];
+            if (!from || !to) return null;
+            const dx = to.x - from.x;
+            const dy = to.y - from.y;
+            const length = Math.hypot(dx, dy) || 1;
+            const bend = clamp(length * 0.14, 26, 72) * edge.sign;
+            const nx = -dy / length;
+            const ny = dx / length;
+            const cx = (from.x + to.x) / 2 + nx * bend;
+            const cy = (from.y + to.y) / 2 + ny * bend;
+            const labelX = (from.x + 2 * cx + to.x) / 4;
+            const labelY = (from.y + 2 * cy + to.y) / 4;
+            const dim =
+              (isDimmed(edge.source) || isDimmed(edge.target)) &&
+              !(highlighted?.has(edge.source) && highlighted?.has(edge.target));
+            const active = highlighted?.has(edge.source) && highlighted?.has(edge.target);
+            const labelWidth = edge.rel.length * 6.2 + 12;
+            return (
+              <g key={edge.id} className={`edge-cross${dim ? " is-dimmed" : ""}${active ? " is-active" : ""}`}>
+                <path
+                  d={`M ${from.x} ${from.y} Q ${cx} ${cy} ${to.x} ${to.y}`}
+                  markerEnd="url(#cross-arrow)"
+                />
+                <rect
+                  x={labelX - labelWidth / 2}
+                  y={labelY - 9}
+                  width={labelWidth}
+                  height={18}
+                  rx={4}
+                  className="edge-label-bg"
+                />
+                <text x={labelX} y={labelY + 3.5} textAnchor="middle" className="edge-label">
+                  {edge.rel}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+
+        {visibleNodes.map((node) => {
+          const point = positions[node.id];
+          if (!point) return null;
+          const isRejected = node.status === "rejected";
+          const isQuestionOpen = node.type === "question" && node.status === "active";
+          const reason = node.rejected_reason || "No reason recorded";
+          return (
+            <div
+              key={node.id}
+              className={[
+                "node-card",
+                `type-${node.type}`,
+                `status-${node.status}`,
+                node.draft ? "is-draft" : "",
+                node.id === selectedId ? "is-selected" : "",
+                isRejected ? "is-rejected" : "",
+                isDimmed(node.id) ? "is-dimmed" : "",
+                highlighted?.has(node.id) ? "is-highlighted" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              style={{ left: point.x, top: point.y }}
+              role="button"
+              tabIndex={0}
+              aria-label={`${node.type}: ${node.title} (${node.status}${node.draft ? ", draft" : ""})`}
+              aria-pressed={node.id === selectedId}
+              title={isRejected ? `Rejected: ${reason}` : node.title}
+              onPointerDown={(event) => handleNodePointerDown(event, node.id)}
+              onPointerMove={(event) => handleNodePointerMove(event, node.id)}
+              onPointerUp={(event) => handleNodePointerUp(event, node.id)}
+              onPointerCancel={(event) => handleNodePointerUp(event, node.id)}
+              onPointerEnter={() => setHoveredId(node.id)}
+              onPointerLeave={() => setHoveredId((current) => (current === node.id ? null : current))}
+              onFocus={() => setHoveredId(node.id)}
+              onBlur={() => setHoveredId((current) => (current === node.id ? null : current))}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onSelect(node.id);
+                }
+              }}
+            >
+              <div className="node-card-top">
+                <span className="node-type-icon" title={node.type}>
+                  <NodeTypeIcon type={node.type} />
+                </span>
+                <span className="node-type-name">{node.type}</span>
+                <span className="node-badges">
+                  {isQuestionOpen && (
+                    <span className="question-glyph" title="Open question" aria-label="Open question">
+                      ?
+                    </span>
+                  )}
+                  <StatusGlyph status={node.status} />
+                  {node.draft && <span className="draft-chip">draft</span>}
+                </span>
+              </div>
+              <div className="node-title">{node.title}</div>
+              <div className="node-card-bottom">
+                <span className={`node-status status-badge-${node.status}`}>{node.status}</span>
+              </div>
+              {isRejected && (
+                <div className="rejected-reason" role="tooltip">
+                  <strong>Rejected</strong>
+                  <span>{reason}</span>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div
+        className="graph-controls"
+        onPointerDown={(event) => event.stopPropagation()}
+        aria-label="Canvas controls"
+      >
+        <button className="graph-control-button" onClick={() => zoomBy(1.2)} aria-label="Zoom in" title="Zoom in">
+          <Plus size={16} />
+        </button>
+        <button className="graph-control-button" onClick={() => zoomBy(1 / 1.2)} aria-label="Zoom out" title="Zoom out">
+          <Minus size={16} />
+        </button>
+        <button className="graph-control-button" onClick={() => fitView()} aria-label="Fit to view" title="Fit to view">
+          <Scan size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}

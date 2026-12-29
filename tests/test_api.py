@@ -42,8 +42,24 @@ def test_rest_routes_and_ui_save(tmp_path):
         assert client.patch(f"/api/maps/{map_id}", json={"status": "parked"}).json()["status"] == "parked"
         assert client.post(f"/api/maps/{map_id}/package").status_code == 501
         assert client.post(f"/api/maps/{map_id}/package").json() == {"error": "not implemented until M4"}
-        assert "placeholder" in client.get("/").text
+        root = client.get("/")
+        assert root.status_code == 200
+        assert "<title>Creater</title>" in root.text
+        assert "placeholder" not in root.text
         assert client.get("/api/nodes/n-000000").status_code == 404
+
+        question = client.post(
+            f"/api/maps/{map_id}/nodes",
+            json={"type": "question", "title": "Which way?", "parent": center["id"]},
+        ).json()
+        answered = client.post(f"/api/nodes/{question['id']}/answer", json={"answer": "This way."})
+        assert answered.status_code == 200
+        assert answered.json()["status"] == "answered"
+        assert "## Answer\n\nThis way." in answered.json()["body"]
+        deleted = client.delete(f"/api/nodes/{question['id']}")
+        assert deleted.status_code == 200
+        assert deleted.json() == {"deleted": question["id"]}
+        assert client.get(f"/api/nodes/{question['id']}").status_code == 404
 
 
 def test_sse_smoke(tmp_path):

@@ -1,0 +1,316 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  Ghost,
+  LoaderCircle,
+  Package,
+  RefreshCw,
+  X,
+} from "lucide-react";
+import { api, errorMessage } from "../api";
+import { MAP_STATUSES, type MapRecord, type MapStatus, type NodeRecord } from "../types";
+import { ConfirmDialog } from "./Dialog";
+import { GraphCanvas } from "./GraphCanvas";
+import { SidePanel } from "./SidePanel";
+
+interface ProjectModeProps {
+  mapId: string;
+  showSeedBanner: boolean;
+  eventTick: number;
+  onExit: () => void;
+}
+
+interface ToastState {
+  message: string;
+  kind: "info" | "error" | "success";
+}
+
+export function ProjectMode({ mapId, showSeedBanner, eventTick, onExit }: ProjectModeProps) {
+  const [mapData, setMapData] = useState<MapRecord | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [localTick, setLocalTick] = useState(0);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [nodeDetail, setNodeDetail] = useState<NodeRecord | null>(null);
+  const [graveyard, setGraveyard] = useState(false);
+  const [bannerVisible, setBannerVisible] = useState(showSeedBanner);
+  const [confirmExit, setConfirmExit] = useState(false);
+  const [packaging, setPackaging] = useState(false);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const allowPopRef = useRef(false);
+
+  const refresh = useCallback(() => setLocalTick((tick) => tick + 1), []);
+
+  const showToast = useCallback((message: string, kind: ToastState["kind"] = "info") => {
+    setToast({ message, kind });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timeout = window.setTimeout(
+      () => setToast(null),
+      toast.kind === "error" ? 7000 : 4000,
+    );
+    return () => window.clearTimeout(timeout);
+  }, [toast]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getMap(mapId)
+      .then((data) => {
+        if (cancelled) return;
+        setMapData(data);
+        setLoadError(null);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setLoadError(errorMessage(error));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mapId, eventTick, localTick]);
+
+  useEffect(() => {
+    if (!selectedId) {
+      setNodeDetail(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getNode(selectedId)
+      .then((data) => {
+        if (!cancelled) setNodeDetail(data);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        const message = errorMessage(error);
+        if (message.startsWith("node not found")) {
+          setNodeDetail(null);
+          setSelectedId(null);
+        } else {
+          showToast(`Could not load node: ${message}`, "error");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId, eventTick, localTick, showToast]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (allowPopRef.current) {
+        allowPopRef.current = false;
+        return;
+      }
+      window.history.pushState({ createrProject: true }, "");
+      setConfirmExit(true);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [mapId]);
+
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, []);
+
+  const selectNode = useCallback((id: string | null) => {
+    setNodeDetail(null);
+    setSelectedId(id);
+  }, []);
+
+  function confirmLeave() {
+    setConfirmExit(false);
+    allowPopRef.current = true;
+    if (window.history.state?.createrProject) {
+      window.history.back();
+    }
+    onExit();
+  }
+
+  async function handleStatusChange(next: MapStatus) {
+    try {
+      await api.patchMap(mapId, { status: next });
+      refresh();
+    } catch (error) {
+      showToast(`Could not change map status: ${errorMessage(error)}`, "error");
+    }
+  }
+
+  async function handlePackage() {
+    setPackaging(true);
+    try {
+      const result = await api.packageMap(mapId);
+      showToast(result.path ? `Package written to ${result.path}` : "Package generated.", "success");
+    } catch (error) {
+      showToast(`Could not package map: ${errorMessage(error)}`, "error");
+    } finally {
+      setPackaging(false);
+    }
+  }
+
+  const rejectedCount = mapData
+    ? mapData.nodes.filter((node) => node.status === "rejected").length
+    : 0;
+  const packageEnabled = mapData?.status === "committed";
+
+  return (
+    <div className="project-mode">
+      <header className="top-bar">
+        <button className="topbar-exit" onClick={() => setConfirmExit(true)}>
+          <ArrowLeft size={16} /> All maps
+        </button>
+        <div className="topbar-title-block">
+          <h1 className="topbar-title">{mapData?.title ?? "Opening map…"}</h1>
+        </div>
+        <div className="topbar-controls">
+          <label className="topbar-status">
+            <span className="sr-only">Map status</span>
+            <select
+              value={mapData?.status ?? "shaping"}
+              onChange={(event) => handleStatusChange(event.target.value as MapStatus)}
+              disabled={!mapData}
+              aria-label="Map status"
+            >
+              {MAP_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {status}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            className={`topbar-button graveyard-toggle${graveyard ? " is-active" : ""}`}
+            aria-pressed={graveyard}
+            onClick={() => setGraveyard((value) => !value)}
+            title={graveyard ? "Hide rejected nodes" : "Show rejected nodes"}
+          >
+            <Ghost size={15} />
+            <span>Graveyard</span>
+            {rejectedCount > 0 && <span className="count-badge">{rejectedCount}</span>}
+          </button>
+          <button
+            className="topbar-button package-button"
+            onClick={handlePackage}
+            disabled={!packageEnabled || packaging}
+            title={
+              packageEnabled
+                ? "Compile the brief into packages/<map-id>.md"
+                : "Commit the map before packaging"
+            }
+          >
+            {packaging ? <LoaderCircle size={15} className="spin" /> : <Package size={15} />}
+            <span>Package</span>
+          </button>
+        </div>
+      </header>
+
+      {bannerVisible && (
+        <div className="seed-banner" role="status">
+          <span>Seed saved — ask the creater agent to shape it</span>
+          <button
+            className="icon-button small banner-close"
+            onClick={() => setBannerVisible(false)}
+            aria-label="Dismiss banner"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      <div className="canvas-stage">
+        {loadError && !mapData ? (
+          <div className="canvas-message">
+            <div className="canvas-message-card">
+              <h2>Could not open this map</h2>
+              <p>{loadError}</p>
+              <div className="canvas-message-actions">
+                <button className="button secondary" onClick={refresh}>
+                  <RefreshCw size={15} /> Try again
+                </button>
+                <button className="button primary" onClick={onExit}>
+                  Back to maps
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : loading && !mapData ? (
+          <div className="canvas-message">
+            <LoaderCircle size={22} className="spin" />
+            <p>Opening map…</p>
+          </div>
+        ) : mapData ? (
+          <>
+            <GraphCanvas
+              key={mapId}
+              nodes={mapData.nodes}
+              selectedId={selectedId}
+              graveyard={graveyard}
+              onSelect={selectNode}
+              onError={(message) => showToast(message, "error")}
+            />
+            {mapData.nodes.length === 0 && (
+              <div className="empty-map">
+                <div className="empty-map-card">
+                  <span className="section-index">Seed saved</span>
+                  <h2>This map is waiting to be shaped.</h2>
+                  <p>
+                    Ask the creater agent in Hermes to split the seed into concept nodes. They will
+                    appear here live as the agent writes them.
+                  </p>
+                  <blockquote className="seed-quote">{mapData.seed || "No seed text was saved."}</blockquote>
+                </div>
+              </div>
+            )}
+            {mapData.nodes.length > 0 && mapData.nodes.every((node) => node.status === "rejected") && !graveyard && (
+              <div className="canvas-hint">
+                Everything here is in the graveyard. Toggle Graveyard to see rejected nodes.
+              </div>
+            )}
+            {selectedId && (
+              <SidePanel
+                key={selectedId}
+                map={mapData}
+                nodeId={selectedId}
+                node={nodeDetail}
+                onClose={() => selectNode(null)}
+                onSelectNode={selectNode}
+                onChanged={refresh}
+                onError={(message) => showToast(message, "error")}
+              />
+            )}
+          </>
+        ) : null}
+      </div>
+
+      {confirmExit && (
+        <ConfirmDialog
+          title="Leave this project?"
+          message="Your map stays saved on disk. The canvas view and graveyard toggle will reset next time."
+          confirmLabel="Leave project"
+          cancelLabel="Stay"
+          onConfirm={confirmLeave}
+          onCancel={() => setConfirmExit(false)}
+        />
+      )}
+
+      {toast && (
+        <div className={`toast toast-${toast.kind}`} role={toast.kind === "error" ? "alert" : "status"}>
+          <span>{toast.message}</span>
+          <button className="icon-button small" onClick={() => setToast(null)} aria-label="Dismiss message">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

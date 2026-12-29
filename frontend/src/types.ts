@@ -1,0 +1,70 @@
+export const MAP_STATUSES = ["shaping", "parked", "committed", "archived"] as const;
+export const NODE_TYPES = [
+  "idea",
+  "concept",
+  "question",
+  "decision",
+  "evidence",
+  "branch",
+  "brief",
+  "project",
+] as const;
+export const NODE_STATUSES = ["active", "answered", "parked", "rejected", "committed"] as const;
+export const LINK_RELS = [
+  "leads-to",
+  "depends-on",
+  "blocks",
+  "supports",
+  "answers",
+  "source-of",
+] as const;
+
+export type MapStatus = (typeof MAP_STATUSES)[number];
+export type NodeType = (typeof NODE_TYPES)[number];
+export type NodeStatus = (typeof NODE_STATUSES)[number];
+export type LinkRel = (typeof LINK_RELS)[number];
+
+export interface Edge {
+  to: string;
+  rel: LinkRel;
+}
+
+export interface NodeSummary {
+  id: string;
+  map: string;
+  type: NodeType;
+  status: NodeStatus;
+  title: string;
+  parent: string | null;
+  edges: Edge[];
+  draft: boolean;
+  pos: [number, number] | null;
+  answered_at?: string | null;
+  rejected_reason?: string | null;
+}
+
+export interface NodeRecord extends NodeSummary {
+  body: string;
+  created: string;
+  updated: string;
+}
+
+export interface MapSummary {
+  id: string;
+  title: string;
+  status: MapStatus;
+  created: string;
+  updated: string;
+  tags: string[];
+  node_count: number;
+}
+
+export interface MapRecord extends Omit<MapSummary, "node_count"> {
+  seed: string;
+  nodes: NodeSummary[];
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}

@@ -1,0 +1,97 @@
+import type {
+  LinkRel,
+  MapRecord,
+  MapStatus,
+  MapSummary,
+  NodeRecord,
+  NodeSummary,
+  NodeType,
+} from "./types";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch {
+    throw new Error("Could not reach the Creater server.");
+  }
+  let data: unknown = null;
+  const text = await response.text();
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+  if (!response.ok) {
+    const message =
+      data && typeof data === "object" && "error" in data && typeof (data as { error: unknown }).error === "string"
+        ? (data as { error: string }).error
+        : `Request failed (${response.status})`;
+    throw new Error(message);
+  }
+  return data as T;
+}
+
+export const api = {
+  listMaps: () => request<MapSummary[]>("/api/maps"),
+  createMap: (title: string, seed: string) =>
+    request<MapRecord>("/api/maps", { method: "POST", body: JSON.stringify({ title, seed }) }),
+  getMap: (mapId: string) => request<MapRecord>(`/api/maps/${encodeURIComponent(mapId)}`),
+  patchMap: (mapId: string, changes: { status?: MapStatus; tags?: string[] }) =>
+    request<Omit<MapRecord, "seed" | "nodes">>(`/api/maps/${encodeURIComponent(mapId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(changes),
+    }),
+  packageMap: (mapId: string) =>
+    request<{ text?: string; path?: string }>(`/api/maps/${encodeURIComponent(mapId)}/package`, {
+      method: "POST",
+    }),
+  getNode: (nodeId: string) => request<NodeRecord>(`/api/nodes/${encodeURIComponent(nodeId)}`),
+  patchNode: (nodeId: string, changes: Record<string, unknown>) =>
+    request<NodeRecord>(`/api/nodes/${encodeURIComponent(nodeId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(changes),
+    }),
+  addNode: (mapId: string, payload: {
+    type: NodeType;
+    title: string;
+    body?: string;
+    parent?: string | null;
+    edges?: { to: string; rel: LinkRel }[];
+    draft?: boolean;
+  }) =>
+    request<NodeRecord>(`/api/maps/${encodeURIComponent(mapId)}/nodes`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  deleteNode: (nodeId: string) =>
+    request<{ deleted: string }>(`/api/nodes/${encodeURIComponent(nodeId)}`, { method: "DELETE" }),
+  answerQuestion: (nodeId: string, answer: string) =>
+    request<NodeRecord>(`/api/nodes/${encodeURIComponent(nodeId)}/answer`, {
+      method: "POST",
+      body: JSON.stringify({ answer }),
+    }),
+  linkNodes: (from: string, to: string, rel: LinkRel) =>
+    request<NodeSummary>("/api/links", {
+      method: "POST",
+      body: JSON.stringify({ from, to, rel }),
+    }),
+  unlinkNodes: (from: string, to: string, rel: LinkRel) =>
+    request<NodeSummary>("/api/links", {
+      method: "DELETE",
+      body: JSON.stringify({ from, to, rel }),
+    }),
+};
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return typeof error === "string" ? error : "Something went wrong.";
+}
