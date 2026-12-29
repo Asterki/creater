@@ -22,9 +22,11 @@ export function ensureNodeVisible(
   transform: ViewTransform,
   rect: ViewRect,
   padding = 32,
+  nodeWidth = NODE_WIDTH,
+  nodeHeight = NODE_HEIGHT,
 ): ViewTransform {
-  const scaledWidth = NODE_WIDTH * transform.k;
-  const scaledHeight = NODE_HEIGHT * transform.k;
+  const scaledWidth = nodeWidth * transform.k;
+  const scaledHeight = nodeHeight * transform.k;
   const screenX = point.x * transform.k + transform.x;
   const screenY = point.y * transform.k + transform.y;
 

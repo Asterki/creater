@@ -111,6 +111,15 @@ describe("GraphCanvas focus and persistence", () => {
     vi.mocked(api.patchNode).mockReset();
   });
 
+  it("runs gentle d3 motion without dragging and does not save it", async () => {
+    renderGraph([node("n-root", { type: "idea", title: "Root", pos: [0, 0] })]);
+    const card = screen.getByText("Root").closest(".node-card") as HTMLElement;
+    await waitFor(() => expect(parseFloat(card.style.left)).not.toBe(0), {
+      timeout: 1000,
+    });
+    expect(api.patchNode).not.toHaveBeenCalled();
+  });
+
   it("pans a selected node into view when its position arrives after selection", async () => {
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
       x: 0, y: 0, left: 0, top: 0, right: 1200, bottom: 800, width: 1200, height: 800,

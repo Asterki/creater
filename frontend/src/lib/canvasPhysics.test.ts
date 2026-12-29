@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  IDLE_WIGGLE,
+  NODE_COLLISION_RADIUS,
   NODE_GAP,
   NODE_WIDTH,
+  ROOT_NODE_COLLISION_RADIUS,
   buildPhysicsGraph,
   createGraphSimulation,
+  createIdleSimulation,
   resolveOverlaps,
 } from "./canvasPhysics";
 
@@ -64,5 +68,65 @@ describe("createGraphSimulation", () => {
     const nodes = simulation.nodes();
     expect(Number.isFinite(nodes[0].x)).toBe(true);
     expect(Number.isFinite(nodes[1].y)).toBe(true);
+  });
+
+  it("gives the main idea a larger collision footprint than other nodes", () => {
+    const graph = buildPhysicsGraph(
+      [
+        { id: "root", parent: null, type: "idea" },
+        { id: "child", parent: "root", type: "concept" },
+      ],
+      { root: { x: 0, y: 0 }, child: { x: 420, y: 0 } },
+    );
+    const root = graph.nodes.find((item) => item.id === "root")!;
+    const child = graph.nodes.find((item) => item.id === "child")!;
+    expect(root.radius).toBe(ROOT_NODE_COLLISION_RADIUS);
+    expect(child.radius).toBe(NODE_COLLISION_RADIUS);
+    expect(root.radius).toBeGreaterThan(child.radius);
+  });
+});
+
+describe("createIdleSimulation", () => {
+  it("gently wiggles nodes around their resting position without drifting", () => {
+    let now = 0;
+    const graph = buildPhysicsGraph(
+      [{ id: "node", parent: null, type: "idea" }],
+      { node: { x: 120, y: -40 } },
+    );
+    const simulation = createIdleSimulation(graph, () => now);
+    simulation.stop();
+    let peakX = 0;
+    let peakY = 0;
+    for (let index = 0; index < 600; index += 1) {
+      now += 16;
+      simulation.tick();
+      const node = simulation.nodes()[0];
+      peakX = Math.max(peakX, Math.abs(node.x - 120));
+      peakY = Math.max(peakY, Math.abs(node.y + 40));
+    }
+    expect(peakX).toBeGreaterThan(1.5);
+    expect(peakY).toBeGreaterThan(1.5);
+    expect(peakX).toBeLessThanOrEqual(IDLE_WIGGLE + 0.5);
+    expect(peakY).toBeLessThanOrEqual(IDLE_WIGGLE + 0.5);
+  });
+});
+
+describe("resolveOverlaps with node radii", () => {
+  it("keeps the larger main idea clear of other nodes", () => {
+    const radii = {
+      root: ROOT_NODE_COLLISION_RADIUS,
+      child: NODE_COLLISION_RADIUS,
+    };
+    const result = resolveOverlaps(
+      { root: { x: 0, y: 0 }, child: { x: 200, y: 0 } },
+      "root",
+      8,
+      radii,
+    );
+    const distance = Math.abs(result.child.x - result.root.x);
+    expect(result.root).toEqual({ x: 0, y: 0 });
+    expect(distance).toBeGreaterThanOrEqual(
+      ROOT_NODE_COLLISION_RADIUS + NODE_COLLISION_RADIUS - 1,
+    );
   });
 });

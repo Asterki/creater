@@ -1047,11 +1047,46 @@ select {
 }
 
 .node-card.is-center {
-  border-color: var(--border-strong);
+  width: 320px;
+  min-height: 160px;
+  padding: 18px 20px;
+  border: 2px solid var(--accent);
+  border-radius: 10px;
+  background: linear-gradient(180deg, var(--accent-soft), var(--surface-raised) 64%);
+  box-shadow: var(--shadow-md);
+}
+
+.node-card.is-center:hover {
+  border-color: var(--accent);
+}
+
+.node-card.is-center.is-selected {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px var(--focus-ring), var(--shadow-md);
+}
+
+.node-card.is-center.is-highlighted {
+  box-shadow: 0 0 0 2px var(--focus-ring), var(--shadow-md);
+}
+
+.node-card.is-center .node-card-top {
+  margin-bottom: 8px;
+}
+
+.node-card.is-center .node-type-icon svg {
+  width: 18px;
+  height: 18px;
 }
 
 .node-card.is-center .node-title {
-  font-size: 14px;
+  font-size: 20px;
+  line-height: 1.25;
+}
+
+.node-card.is-center .node-snippet {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .node-card-bottom {

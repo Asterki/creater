@@ -9,8 +9,16 @@ import {
 import { LayoutGrid, Minus, Plus, Scan } from "lucide-react";
 import { api, errorMessage } from "../api";
 import {
+  NODE_COLLISION_RADIUS,
+  NODE_HEIGHT,
+  NODE_WIDTH,
+  ROOT_NODE_COLLISION_RADIUS,
+  ROOT_NODE_HEIGHT,
+  ROOT_NODE_WIDTH,
   buildPhysicsGraph,
   createGraphSimulation,
+  createIdleSimulation,
+  isMainIdea,
   resolveOverlaps,
   type GraphSimulation,
 } from "../lib/canvasPhysics";
@@ -59,8 +67,6 @@ interface PanState {
 
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2.5;
-const NODE_HALF_W = 104;
-const NODE_HALF_H = 54;
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
@@ -90,8 +96,11 @@ export function GraphCanvas({
   const [pending, setPending] = useState<Record<string, Point>>({});
   const [transform, setTransformState] = useState<Transform>({ x: 0, y: 0, k: 1 });
   const transformRef = useRef<Transform>({ x: 0, y: 0, k: 1 });
+  const [idleOffsets, setIdleOffsets] = useState<Record<string, Point>>({});
+  const [dragging, setDragging] = useState(false);
   const dragRef = useRef<DragState | null>(null);
   const physicsRef = useRef<GraphSimulation | null>(null);
+  const idleRef = useRef<GraphSimulation | null>(null);
   const settleTimerRef = useRef<number | null>(null);
   const settleBaseRef = useRef<Record<string, Point> | null>(null);
   const pendingRef = useRef<Record<string, Point>>({});
@@ -128,6 +137,14 @@ export function GraphCanvas({
     };
   }, []);
 
+  const stopIdle = useCallback(() => {
+    const simulation = idleRef.current;
+    if (!simulation) return;
+    simulation.on("tick", null);
+    simulation.stop();
+    idleRef.current = null;
+  }, []);
+
   const layout = useMemo(() => computeRadialLayout(nodes), [nodes]);
 
   useEffect(() => {
@@ -156,7 +173,7 @@ export function GraphCanvas({
     });
   }, [nodes]);
 
-  const positions = useMemo(() => {
+  const basePositions = useMemo(() => {
     const result: Record<string, Point> = {};
     for (const node of nodes) {
       if (pending[node.id]) result[node.id] = pending[node.id];
@@ -166,14 +183,46 @@ export function GraphCanvas({
     return result;
   }, [nodes, pending, layout]);
 
+  const basePositionsRef = useRef(basePositions);
+  basePositionsRef.current = basePositions;
+  const selectedPoint = selectedId ? basePositions[selectedId] : undefined;
+
+  const positions = useMemo(() => {
+    const result: Record<string, Point> = {};
+    for (const [id, base] of Object.entries(basePositions)) {
+      const offset = idleOffsets[id];
+      result[id] = offset ? { x: base.x + offset.x, y: base.y + offset.y } : base;
+    }
+    return result;
+  }, [basePositions, idleOffsets]);
+
   const positionsRef = useRef(positions);
   positionsRef.current = positions;
-  const selectedPoint = selectedId ? positions[selectedId] : undefined;
 
   const visibleNodes = useMemo(
     () => nodes.filter((node) => graveyard || node.status !== "rejected"),
     [nodes, graveyard],
   );
+
+  useEffect(() => {
+    if (dragging || visibleNodes.length === 0) return;
+    setIdleOffsets((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+    const simulation = createIdleSimulation(buildPhysicsGraph(visibleNodes, basePositions));
+    idleRef.current = simulation;
+    simulation.on("tick", () => {
+      const next: Record<string, Point> = {};
+      for (const node of simulation.nodes()) {
+        next[node.id] = { x: node.x - node.homeX, y: node.y - node.homeY };
+      }
+      setIdleOffsets(next);
+    });
+    return () => {
+      simulation.on("tick", null);
+      simulation.stop();
+      if (idleRef.current === simulation) idleRef.current = null;
+    };
+  }, [basePositions, dragging, visibleNodes]);
+
   const visibleById = useMemo(
     () => new Map(visibleNodes.map((node) => [node.id, node])),
     [visibleNodes],
@@ -239,16 +288,28 @@ export function GraphCanvas({
     const rect = viewport.getBoundingClientRect();
     const view = visibleViewportRect(rect.width, rect.height, panelInset);
     const points = visibleNodes
-      .map((node) => positionsRef.current[node.id])
-      .filter((point): point is Point => Boolean(point));
+      .map((node) => ({ node, point: basePositionsRef.current[node.id] }))
+      .filter((entry): entry is { node: NodeSummary; point: Point } => Boolean(entry.point));
     if (points.length === 0) {
       setTransform({ x: view.x + view.width / 2, y: view.y + view.height / 2, k: 1 });
       return;
     }
-    const minX = Math.min(...points.map((point) => point.x)) - NODE_HALF_W - 60;
-    const maxX = Math.max(...points.map((point) => point.x)) + NODE_HALF_W + 60;
-    const minY = Math.min(...points.map((point) => point.y)) - NODE_HALF_H - 50;
-    const maxY = Math.max(...points.map((point) => point.y)) + NODE_HALF_H + 50;
+    const minX =
+      Math.min(
+        ...points.map(({ node, point }) => point.x - (isMainIdea(node) ? ROOT_NODE_WIDTH : NODE_WIDTH) / 2),
+      ) - 60;
+    const maxX =
+      Math.max(
+        ...points.map(({ node, point }) => point.x + (isMainIdea(node) ? ROOT_NODE_WIDTH : NODE_WIDTH) / 2),
+      ) + 60;
+    const minY =
+      Math.min(
+        ...points.map(({ node, point }) => point.y - (isMainIdea(node) ? ROOT_NODE_HEIGHT : NODE_HEIGHT) / 2),
+      ) - 50;
+    const maxY =
+      Math.max(
+        ...points.map(({ node, point }) => point.y + (isMainIdea(node) ? ROOT_NODE_HEIGHT : NODE_HEIGHT) / 2),
+      ) + 50;
     const width = Math.max(1, maxX - minX);
     const height = Math.max(1, maxY - minY);
     const k = clamp(Math.min((view.width - 64) / width, (view.height - 64) / height), 0.3, 1.15);
@@ -274,11 +335,20 @@ export function GraphCanvas({
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport || !selectedId || panelInset <= 0 || !selectedPoint || dragRef.current || physicsRef.current) return;
+    const selectedNode = visibleById.get(selectedId) ?? nodeById.get(selectedId);
+    const root = selectedNode ? isMainIdea(selectedNode) : false;
     const rect = viewport.getBoundingClientRect();
     const view = visibleViewportRect(rect.width, rect.height, panelInset);
-    const next = ensureNodeVisible(selectedPoint, transformRef.current, view, 32);
+    const next = ensureNodeVisible(
+      selectedPoint,
+      transformRef.current,
+      view,
+      32,
+      root ? ROOT_NODE_WIDTH : NODE_WIDTH,
+      root ? ROOT_NODE_HEIGHT : NODE_HEIGHT,
+    );
     if (next !== transformRef.current) animateTo(next);
-  }, [selectedId, panelInset, selectedPoint?.x, selectedPoint?.y, animateTo]);
+  }, [selectedId, panelInset, selectedPoint?.x, selectedPoint?.y, animateTo, visibleById, nodeById]);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -357,9 +427,10 @@ export function GraphCanvas({
 
   useEffect(() => {
     return () => {
+      stopIdle();
       stopPhysics();
     };
-  }, [stopPhysics]);
+  }, [stopIdle, stopPhysics]);
 
   const handleViewportPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -414,6 +485,7 @@ export function GraphCanvas({
     if (settleBaseRef.current) {
       stopPhysics();
       persistPending();
+      setDragging(false);
     } else {
       stopPhysics();
     }
@@ -424,7 +496,7 @@ export function GraphCanvas({
       startY: event.clientY,
       origin,
       current: origin,
-      basePositions: { ...positionsRef.current },
+      basePositions: { ...basePositionsRef.current },
       moved: false,
     };
     setAnimating(false);
@@ -448,6 +520,9 @@ export function GraphCanvas({
       const point = { x: drag.origin.x + dx, y: drag.origin.y + dy };
       drag.current = point;
       if (!physicsRef.current) {
+        stopIdle();
+        setIdleOffsets({});
+        setDragging(true);
         const graph = buildPhysicsGraph(visibleNodes, drag.basePositions);
         const simulation = createGraphSimulation(graph);
         settleBaseRef.current = drag.basePositions;
@@ -505,23 +580,32 @@ export function GraphCanvas({
     settleTimerRef.current = window.setTimeout(() => {
       settleTimerRef.current = null;
       if (physicsRef.current) {
+        physicsRef.current.on("tick", null);
         physicsRef.current.stop();
         physicsRef.current = null;
       }
       persistPending();
+      setDragging(false);
     }, 220);
   };
 
   const tidyLayout = useCallback(() => {
     if (visibleNodes.length === 0) return;
+    stopIdle();
+    setIdleOffsets({});
     if (settleBaseRef.current) {
       stopPhysics();
       persistPending();
+      setDragging(false);
     } else {
       stopPhysics();
     }
     const layout = computeRadialLayout(visibleNodes);
-    const resolved = resolveOverlaps(layout, null);
+    const radii: Record<string, number> = {};
+    for (const node of visibleNodes) {
+      radii[node.id] = isMainIdea(node) ? ROOT_NODE_COLLISION_RADIUS : NODE_COLLISION_RADIUS;
+    }
+    const resolved = resolveOverlaps(layout, null, 8, radii);
     const updates = visibleNodes.map((node) => {
       const point = resolved[node.id] ?? layout[node.id] ?? { x: 0, y: 0 };
       return {
@@ -540,7 +624,15 @@ export function GraphCanvas({
         window.setTimeout(() => fitView(), 0);
       })
       .catch((error) => onError(`Could not tidy layout: ${errorMessage(error)}`));
-  }, [visibleNodes, setPending, fitView, onError, stopPhysics, persistPending]);
+  }, [
+    visibleNodes,
+    setPending,
+    fitView,
+    onError,
+    stopIdle,
+    stopPhysics,
+    persistPending,
+  ]);
 
   return (
     <div
@@ -642,7 +734,7 @@ export function GraphCanvas({
                 "node-card",
                 `type-${node.type}`,
                 `status-${node.status}`,
-                node.parent === null && node.type === "idea" ? "is-center" : "",
+                isMainIdea(node) ? "is-center" : "",
                 linkSourceId === node.id ? "is-link-source" : "",
                 linkSourceId && linkSourceId !== node.id ? "is-link-target" : "",
                 node.draft ? "is-draft" : "",

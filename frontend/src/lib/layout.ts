@@ -1,7 +1,9 @@
 import type { NodeSummary, Point } from "../types";
+import { NODE_COLLISION_RADIUS, ROOT_NODE_COLLISION_RADIUS } from "./canvasPhysics";
 
 const START_ANGLE = -Math.PI / 2;
-const BASE_RADIUS = 240;
+const BASE_RADIUS = ROOT_NODE_COLLISION_RADIUS + NODE_COLLISION_RADIUS + 24;
+const RING_SPACING = 190;
 
 /**
  * Deterministic radial tree layout around the center idea node.
@@ -76,7 +78,11 @@ export function computeRadialLayout(nodes: NodeSummary[]): Record<string, Point>
     const count = countByDepth.get(depth) ?? 0;
     const circumferenceNeed = (count * 210) / (Math.PI * 2);
     radii.push(
-      Math.max(radii[depth - 1] + 190, depth * BASE_RADIUS, circumferenceNeed),
+      Math.max(
+        radii[depth - 1] + RING_SPACING,
+        BASE_RADIUS + (depth - 1) * RING_SPACING,
+        circumferenceNeed,
+      ),
     );
   }
 
