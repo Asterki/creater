@@ -178,6 +178,10 @@ def test_synthesis_neutralizes_accidental_headings(store):
     assert "Decision detail." in markdown
     assert f"- `{child['id']}` — ## Sneaky title" in markdown
 
+    outline = store.synthesize_map(map_id, style="outline")
+    assert "- ## Sneaky title" not in outline
+    assert "\\## Sneaky title" in outline
+
 
 def test_synthesis_mcp_tool_returns_markdown(store):
     fixture = build_fixture(store)

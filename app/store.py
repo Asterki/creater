@@ -285,6 +285,10 @@ def _synthesis_inline(value: Any) -> str:
     return " ".join(str(value).split())
 
 
+def _synthesis_list_title(value: Any) -> str:
+    return re.sub(r"^(#{1,6})(?=\s|$)", lambda match: f"\\{match.group(1)}", _synthesis_inline(value))
+
+
 def _neutralize_headings(text: str) -> str:
     lines = []
     for line in str(text).splitlines():
@@ -360,7 +364,7 @@ def _render_synthesis_outline(
 
     def walk(node: dict[str, Any], depth: int) -> None:
         status = f" [{node['status']}]" if node["status"] != "active" else ""
-        title = _synthesis_inline(node["title"])
+        title = _synthesis_list_title(node["title"])
         lines.append(f"{'  ' * depth}- {title} ({node['id']}){status}")
         for child in children.get(node["id"], []):
             walk(child, depth + 1)
