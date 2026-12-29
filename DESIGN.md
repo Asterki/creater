@@ -98,6 +98,9 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
 - **Buttons:** compact (`32px`), radius `6px`; primary actions are filled green,
   secondary actions use the raised surface with a border, destructive actions
   fill red only when confirmed. One primary action per region.
+- **Side panel actions:** quick action buttons under the node title (Edit note,
+  Add child, Link, Answer, Park/Resume, Commit, Reject, Delete). Type is a grid
+  of icon+label buttons, not a dropdown; status changes are direct buttons.
 - **Theme toggle:** 32px bordered icon button, same height and radius as other
   top-bar controls.
 - **Inputs and selects:** 1px border, raised fill, accent focus ring; labels
@@ -106,10 +109,20 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   shadow.
 - **Map list:** separator rows, not detached cards. Each row shows title, node
   count and updated date, a status pill and a right arrow.
-- **Node cards:** raised 188px cards on the graph. Selected nodes use an accent
+- **Node cards:** raised 220px cards showing title plus a two-line note snippet;
+  default `active` status and type text are hidden (the type icon carries type).
+  The root idea gets a stronger center border. Selected nodes use an accent
   ring; drafts use a dashed amber border; rejected nodes are muted, dashed red
   and reveal their reason on hover or focus; answered nodes get a green left
   edge.
+- **Full-page note editor:** Edit note opens a fixed full-viewport editor with
+  Back to map, title, Markdown write/preview, and `Saving…`/`Saved` state.
+  Autosave debounces 700ms and flushes on Back, Escape, visibility change and
+  unmount; a failed save keeps the draft open with Retry save.
+- **Canvas linking and motion:** Link puts the canvas in link mode; clicking a
+  target node shows relation buttons. Selecting a node pans it into the visible
+  area beside the 420px panel. Dragging pushes overlapping neighbours apart;
+  **Tidy layout** restores a clean radial layout and fits the view.
 - **Badges and pills:** compact, sentence case, soft semantic fill and border;
   mono for counts and identifiers.
 - **Dialogs:** compact centred modal over the themed scrim with a header,
@@ -117,17 +130,24 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   subtle surface with Copy.
 - **Markdown:** sans headings, mono inline code and fenced blocks on the subtle
   surface; links use the accent.
-- **Empty states:** a dashed neutral container with one line of direction.
+- **Empty states:** a dashed neutral container with one line of direction. An
+  empty map offers **Add first idea** (inline title + optional note) instead of
+  a dead-end instruction.
 
 ## Writing and usability
 
 - Keep copy short and active. Labels name what the control does: "Create map",
-  "Save changes", "Package".
+  "Save changes", "Package", "Add first idea".
 - Let placeholders and layout carry the instructions; avoid explanatory
   paragraphs in the main flow. No feature tour or onboarding text.
+- Home requires a title or an idea, not both; the map opens immediately with no
+  seed-saved banner.
 - Empty states point to the one next action in a single sentence.
-- Prefer direct manipulation: click a map row to open it, click a node to edit
-  it, use the top-bar theme button anywhere.
+- Prefer direct manipulation: click a map row to open it, click a note preview
+  to open the full editor, click type/status buttons directly, link by clicking
+  a target node, use the top-bar theme button anywhere.
+- Leaving a project is immediate (no confirmation dialog); edits are saved
+  before navigation.
 - Errors state what failed and how to fix it; destructive actions require
   explicit confirmation and use the danger style only at that point.
 

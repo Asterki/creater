@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
   Ghost,
   LoaderCircle,
   Package,
+  Plus,
   RefreshCw,
   X,
 } from "lucide-react";
@@ -17,7 +18,6 @@ import {
   type MapStatus,
   type NodeRecord,
 } from "../types";
-import { ConfirmDialog } from "./Dialog";
 import { GraphCanvas } from "./GraphCanvas";
 import { NoteEditorPage } from "./NoteEditorPage";
 import { PackageDialog } from "./PackageDialog";
@@ -26,7 +26,6 @@ import { ThemeToggle } from "./ThemeToggle";
 
 interface ProjectModeProps {
   mapId: string;
-  showSeedBanner: boolean;
   eventTick: number;
   onExit: () => void;
   theme: Theme;
@@ -40,7 +39,6 @@ interface ToastState {
 
 export function ProjectMode({
   mapId,
-  showSeedBanner,
   eventTick,
   onExit,
   theme,
@@ -57,12 +55,13 @@ export function ProjectMode({
   const [pendingLink, setPendingLink] = useState<{ from: string; to: string } | null>(null);
   const [isWideViewport, setIsWideViewport] = useState(window.innerWidth > 720);
   const [graveyard, setGraveyard] = useState(false);
-  const [bannerVisible, setBannerVisible] = useState(showSeedBanner);
-  const [confirmExit, setConfirmExit] = useState(false);
+  const [emptyFormOpen, setEmptyFormOpen] = useState(false);
+  const [emptyTitle, setEmptyTitle] = useState("");
+  const [emptyNote, setEmptyNote] = useState("");
+  const [creatingFirst, setCreatingFirst] = useState(false);
   const [packaging, setPackaging] = useState(false);
   const [packageResult, setPackageResult] = useState<{ path: string; text: string } | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
-  const allowPopRef = useRef(false);
 
   const refresh = useCallback(() => setLocalTick((tick) => tick + 1), []);
 
@@ -127,26 +126,10 @@ export function ProjectMode({
   }, [selectedId, eventTick, localTick, showToast]);
 
   useEffect(() => {
-    const onPopState = () => {
-      if (allowPopRef.current) {
-        allowPopRef.current = false;
-        return;
-      }
-      window.history.pushState({ createrProject: true }, "");
-      setConfirmExit(true);
-    };
+    const onPopState = () => onExit();
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [mapId]);
-
-  useEffect(() => {
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, []);
+  }, [onExit]);
 
   const selectNode = useCallback((id: string | null) => {
     setNodeDetail(null);
@@ -155,14 +138,6 @@ export function ProjectMode({
     setPendingLink(null);
   }, []);
 
-  function confirmLeave() {
-    setConfirmExit(false);
-    allowPopRef.current = true;
-    if (window.history.state?.createrProject) {
-      window.history.back();
-    }
-    onExit();
-  }
 
   async function handleStatusChange(next: MapStatus) {
     try {
@@ -232,10 +207,37 @@ export function ProjectMode({
     }
   }
 
+  async function handleCreateFirstIdea(event: React.FormEvent) {
+    event.preventDefault();
+    if (!emptyTitle.trim()) {
+      showToast("Give the first idea a title.", "error");
+      return;
+    }
+    setCreatingFirst(true);
+    try {
+      const created = await api.addNode(mapId, {
+        type: "idea",
+        title: emptyTitle.trim(),
+        body: emptyNote,
+        parent: null,
+        draft: false,
+      });
+      setEmptyTitle("");
+      setEmptyNote("");
+      setEmptyFormOpen(false);
+      refresh();
+      selectNode(created.id);
+    } catch (error) {
+      showToast(`Could not add the idea: ${errorMessage(error)}`, "error");
+    } finally {
+      setCreatingFirst(false);
+    }
+  }
+
   return (
     <div className="project-mode">
       <header className="top-bar">
-        <button className="topbar-exit" onClick={() => setConfirmExit(true)}>
+        <button className="topbar-exit" onClick={onExit}>
           <ArrowLeft size={16} /> All maps
         </button>
         <div className="topbar-title-block">
@@ -284,19 +286,6 @@ export function ProjectMode({
         </div>
       </header>
 
-      {bannerVisible && (
-        <div className="seed-banner" role="status">
-          <span>Seed saved. Ask the creater agent to shape it.</span>
-          <button
-            className="icon-button small banner-close"
-            onClick={() => setBannerVisible(false)}
-            aria-label="Dismiss banner"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
-
       <div className="canvas-stage">
         {loadError && !mapData ? (
           <div className="canvas-message">
@@ -335,9 +324,57 @@ export function ProjectMode({
             {mapData.nodes.length === 0 && (
               <div className="empty-map">
                 <div className="empty-map-card">
-                  <h2>Waiting for nodes</h2>
-                  <p>Ask the creater agent in Hermes to shape this seed.</p>
-                  <blockquote className="seed-quote">{mapData.seed || "No seed text was saved."}</blockquote>
+                  <h2>Start this map</h2>
+                  <p>Add the first idea to start shaping this seed.</p>
+                  {!emptyFormOpen ? (
+                    <button
+                      type="button"
+                      className="button primary"
+                      onClick={() => setEmptyFormOpen(true)}
+                    >
+                      <Plus size={16} /> Add first idea
+                    </button>
+                  ) : (
+                    <form className="subform empty-map-form" onSubmit={handleCreateFirstIdea}>
+                      <label className="meta-field">
+                        <span className="meta-label">Title</span>
+                        <input
+                          value={emptyTitle}
+                          onChange={(event) => setEmptyTitle(event.target.value)}
+                          placeholder="Name the idea"
+                          maxLength={200}
+                          disabled={creatingFirst}
+                          autoFocus
+                        />
+                      </label>
+                      <label className="meta-field">
+                        <span className="meta-label">Note (optional)</span>
+                        <textarea
+                          value={emptyNote}
+                          onChange={(event) => setEmptyNote(event.target.value)}
+                          rows={3}
+                          placeholder="What is it?"
+                          disabled={creatingFirst}
+                        />
+                      </label>
+                      <div className="subform-actions">
+                        <button
+                          type="button"
+                          className="button secondary small"
+                          onClick={() => setEmptyFormOpen(false)}
+                          disabled={creatingFirst}
+                        >
+                          Cancel
+                        </button>
+                        <button type="submit" className="button primary small" disabled={creatingFirst}>
+                          Create first idea
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                  {mapData.seed && (
+                    <blockquote className="seed-quote">{mapData.seed}</blockquote>
+                  )}
                 </div>
               </div>
             )}
@@ -411,17 +448,6 @@ export function ProjectMode({
           </>
         ) : null}
       </div>
-
-      {confirmExit && (
-        <ConfirmDialog
-          title="Leave this project?"
-          message="Your map stays saved on disk. The canvas view and graveyard toggle will reset next time."
-          confirmLabel="Leave project"
-          cancelLabel="Stay"
-          onConfirm={confirmLeave}
-          onCancel={() => setConfirmExit(false)}
-        />
-      )}
 
       {packageResult && (
         <PackageDialog

@@ -8,7 +8,7 @@ import { ThemeToggle } from "./ThemeToggle";
 
 interface HomeProps {
   eventTick: number;
-  onOpenMap: (mapId: string, banner: boolean) => void;
+  onOpenMap: (mapId: string) => void;
   theme: Theme;
   onToggleTheme: () => void;
 }
@@ -46,8 +46,8 @@ export function Home({ eventTick, onOpenMap, theme, onToggleTheme }: HomeProps) 
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!seed.trim()) {
-      setCreateError("Paste a seed paragraph to start a new map.");
+    if (!title.trim() && !seed.trim()) {
+      setCreateError("Add a title or an idea to start.");
       return;
     }
     setCreating(true);
@@ -57,7 +57,7 @@ export function Home({ eventTick, onOpenMap, theme, onToggleTheme }: HomeProps) 
       const created = await api.createMap(resolvedTitle, seed.trim());
       setTitle("");
       setSeed("");
-      onOpenMap(created.id, true);
+      onOpenMap(created.id);
     } catch (error) {
       setCreateError(errorMessage(error));
     } finally {
@@ -96,11 +96,11 @@ export function Home({ eventTick, onOpenMap, theme, onToggleTheme }: HomeProps) 
                 />
               </label>
               <label className="field">
-                <span className="field-label">Seed paragraph</span>
+                <span className="field-label">Idea</span>
                 <textarea
                   value={seed}
                   onChange={(event) => setSeed(event.target.value)}
-                  placeholder="Paste the raw idea here."
+                  placeholder="Paste an idea or paragraph."
                   rows={9}
                 />
               </label>
@@ -146,7 +146,7 @@ export function Home({ eventTick, onOpenMap, theme, onToggleTheme }: HomeProps) 
             <ul className="map-list">
               {sortedMaps.map((map) => (
                 <li key={map.id}>
-                  <button className="map-row" onClick={() => onOpenMap(map.id, false)}>
+                  <button className="map-row" onClick={() => onOpenMap(map.id)}>
                     <div className="map-row-main">
                       <span className="map-row-title">{map.title}</span>
                       <span className="map-row-meta">

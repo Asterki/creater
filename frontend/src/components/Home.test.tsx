@@ -1,0 +1,70 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Home } from "./Home";
+import { api } from "../api";
+import type { MapRecord } from "../types";
+
+vi.mock("../api", () => ({
+  api: {
+    listMaps: vi.fn(),
+    createMap: vi.fn(),
+  },
+  errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
+}));
+
+const created: MapRecord = {
+  id: "saved-map",
+  title: "Saved",
+  status: "shaping",
+  created: "2026-12-29T00:00:00Z",
+  updated: "2026-12-29T00:00:00Z",
+  tags: [],
+  seed: "",
+  nodes: [],
+};
+
+function renderHome() {
+  const onOpenMap = vi.fn();
+  render(
+    <Home
+      eventTick={0}
+      onOpenMap={onOpenMap}
+      theme="dark"
+      onToggleTheme={vi.fn()}
+    />,
+  );
+  return { onOpenMap };
+}
+
+describe("Home map creation", () => {
+  beforeEach(() => {
+    vi.mocked(api.listMaps).mockReset().mockResolvedValue([]);
+    vi.mocked(api.createMap).mockReset().mockResolvedValue(created);
+  });
+
+  it("accepts a title alone, a seed alone, and rejects both empty", async () => {
+    const { onOpenMap } = renderHome();
+    await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole("button", { name: /create map/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Add a title or an idea to start.",
+    );
+
+    fireEvent.change(screen.getByLabelText("Working title"), {
+      target: { value: "Quick idea" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /create map/i }));
+    await waitFor(() => expect(api.createMap).toHaveBeenCalledWith("Quick idea", ""));
+    expect(onOpenMap).toHaveBeenCalledWith("saved-map");
+
+    vi.mocked(api.createMap).mockClear();
+    fireEvent.change(screen.getByLabelText("Idea"), {
+      target: { value: "A rough thought." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /create map/i }));
+    await waitFor(() =>
+      expect(api.createMap).toHaveBeenCalledWith("A rough thought", "A rough thought."),
+    );
+  });
+});

@@ -813,28 +813,6 @@ select {
   border-color: var(--primary-hover);
 }
 
-.seed-banner {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  flex: 0 0 auto;
-  padding: 8px 14px;
-  background: var(--primary-soft);
-  color: var(--success);
-  border-bottom: 1px solid var(--primary-border);
-  font-size: 13px;
-  font-weight: 500;
-  z-index: 25;
-}
-
-.seed-banner .banner-close {
-  color: var(--success);
-}
-
-.seed-banner .banner-close:hover {
-  background: var(--surface-variant);
-}
 
 .canvas-stage {
   position: relative;
@@ -2118,4 +2096,9 @@ select {
 .graph-control-button:disabled {
   opacity: 0.35;
   cursor: not-allowed;
+}
+
+.empty-map-form {
+  margin-top: 14px;
+  width: 100%;
 }

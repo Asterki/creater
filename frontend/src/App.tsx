@@ -5,7 +5,6 @@ import { applyTheme, getInitialTheme, type Theme } from "./theme";
 
 interface ActiveProject {
   mapId: string;
-  banner: boolean;
 }
 
 export default function App() {
@@ -29,9 +28,9 @@ export default function App() {
     };
   }, []);
 
-  const openMap = useCallback((mapId: string, banner: boolean) => {
+  const openMap = useCallback((mapId: string) => {
     window.history.pushState({ createrProject: true }, "");
-    setActive({ mapId, banner });
+    setActive({ mapId });
   }, []);
 
   const exitMap = useCallback(() => {
@@ -47,7 +46,6 @@ export default function App() {
       <ProjectMode
         key={active.mapId}
         mapId={active.mapId}
-        showSeedBanner={active.banner}
         eventTick={eventTick}
         onExit={exitMap}
         theme={theme}

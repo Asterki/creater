@@ -103,7 +103,6 @@ describe("ProjectMode click-to-link", () => {
     render(
       <ProjectMode
         mapId="map"
-        showSeedBanner={false}
         eventTick={0}
         onExit={vi.fn()}
         theme="dark"
@@ -127,7 +126,6 @@ describe("ProjectMode click-to-link", () => {
     render(
       <ProjectMode
         mapId="map"
-        showSeedBanner={false}
         eventTick={0}
         onExit={vi.fn()}
         theme="dark"
