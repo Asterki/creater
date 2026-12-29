@@ -1047,6 +1047,10 @@ select {
 }
 
 .node-card.is-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   width: 320px;
   min-height: 160px;
   padding: 18px 20px;
@@ -1054,6 +1058,7 @@ select {
   border-radius: 10px;
   background: linear-gradient(180deg, var(--accent-soft), var(--surface-raised) 64%);
   box-shadow: var(--shadow-md);
+  text-align: center;
 }
 
 .node-card.is-center:hover {
@@ -1070,12 +1075,29 @@ select {
 }
 
 .node-card.is-center .node-card-top {
+  position: relative;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
   margin-bottom: 8px;
 }
 
+.node-card.is-center .node-badges {
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin-left: 0;
+}
+
 .node-card.is-center .node-type-icon svg {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
+}
+
+.node-card.is-center .node-title,
+.node-card.is-center .node-snippet {
+  width: 100%;
+  text-align: center;
 }
 
 .node-card.is-center .node-title {
@@ -1087,6 +1109,11 @@ select {
   margin-top: 6px;
   font-size: 13px;
   line-height: 1.45;
+}
+
+.node-card.is-center .node-card-bottom {
+  justify-content: center;
+  width: 100%;
 }
 
 .node-card-bottom {
