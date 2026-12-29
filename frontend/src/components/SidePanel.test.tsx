@@ -1,0 +1,127 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { SidePanel } from "./SidePanel";
+import { api } from "../api";
+import type { MapRecord, NodeRecord } from "../types";
+
+vi.mock("../api", () => ({
+  api: {
+    patchNode: vi.fn(),
+    addNode: vi.fn(),
+    deleteNode: vi.fn(),
+    unlinkNodes: vi.fn(),
+    answerQuestion: vi.fn(),
+  },
+  errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
+}));
+
+const node: NodeRecord = {
+  id: "n-abc123",
+  map: "map",
+  type: "concept",
+  status: "active",
+  title: "Streak counter",
+  snippet: "Daily streak",
+  parent: "n-root",
+  edges: [],
+  draft: false,
+  pos: null,
+  body: "Daily streak",
+  created: "2026-12-29T00:00:00Z",
+  updated: "2026-12-29T00:00:00Z",
+};
+
+const map: MapRecord = {
+  id: "map",
+  title: "Idea",
+  status: "shaping",
+  created: "2026-12-29T00:00:00Z",
+  updated: "2026-12-29T00:00:00Z",
+  tags: [],
+  seed: "seed",
+  nodes: [
+    {
+      id: "n-root",
+      map: "map",
+      type: "idea",
+      status: "active",
+      title: "Root",
+      snippet: "",
+      parent: null,
+      edges: [],
+      draft: false,
+      pos: null,
+    },
+    {
+      id: node.id,
+      map: "map",
+      type: node.type,
+      status: node.status,
+      title: node.title,
+      snippet: node.snippet,
+      parent: node.parent,
+      edges: [],
+      draft: false,
+      pos: null,
+    },
+  ],
+};
+
+function renderPanel(overrides: Partial<NodeRecord> = {}) {
+  const handlers = {
+    onClose: vi.fn(),
+    onSelectNode: vi.fn(),
+    onEditNote: vi.fn(),
+    onStartLink: vi.fn(),
+    onChanged: vi.fn(),
+    onError: vi.fn(),
+  };
+  const current = { ...node, ...overrides };
+  render(
+    <SidePanel
+      map={{ ...map, nodes: map.nodes.map((n) => (n.id === current.id ? { ...n, ...overrides } : n)) }}
+      nodeId={current.id}
+      node={current}
+      {...handlers}
+    />,
+  );
+  return handlers;
+}
+
+describe("SidePanel actions", () => {
+  beforeEach(() => {
+    vi.mocked(api.patchNode).mockReset().mockResolvedValue(node);
+    vi.mocked(api.answerQuestion).mockReset().mockResolvedValue({ ...node, status: "answered" });
+  });
+
+  it("uses buttons instead of selects and calls actions directly", async () => {
+    const handlers = renderPanel();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /question/i }));
+    await waitFor(() =>
+      expect(api.patchNode).toHaveBeenCalledWith("n-abc123", { type: "question", draft: false }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^park$/i }));
+    await waitFor(() =>
+      expect(api.patchNode).toHaveBeenCalledWith("n-abc123", { status: "parked", draft: false }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /edit note/i }));
+    expect(handlers.onEditNote).toHaveBeenCalledWith("n-abc123");
+
+    fireEvent.click(screen.getByRole("button", { name: /^link$/i }));
+    expect(handlers.onStartLink).toHaveBeenCalledWith("n-abc123");
+  });
+
+  it("opens the answer form for a question and submits the answer", async () => {
+    renderPanel({ type: "question" });
+    fireEvent.click(screen.getByRole("button", { name: /^answer$/i }));
+    fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "Tap once a day." } });
+    fireEvent.click(screen.getByRole("button", { name: /answer question/i }));
+    await waitFor(() =>
+      expect(api.answerQuestion).toHaveBeenCalledWith("n-abc123", "Tap once a day."),
+    );
+  });
+});

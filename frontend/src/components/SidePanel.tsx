@@ -12,8 +12,6 @@ import {
 } from "lucide-react";
 import { api, errorMessage } from "../api";
 import {
-  LINK_RELS,
-  NODE_STATUSES,
   NODE_TYPES,
   type LinkRel,
   type MapRecord,
@@ -31,6 +29,7 @@ interface SidePanelProps {
   onClose: () => void;
   onSelectNode: (nodeId: string | null) => void;
   onEditNote: (nodeId: string) => void;
+  onStartLink: (nodeId: string) => void;
   onChanged: () => void;
   onError: (message: string) => void;
 }
@@ -42,6 +41,7 @@ export function SidePanel({
   onClose,
   onSelectNode,
   onEditNote,
+  onStartLink,
   onChanged,
   onError,
 }: SidePanelProps) {
@@ -53,10 +53,8 @@ export function SidePanel({
   const [childTitle, setChildTitle] = useState("");
   const [childBody, setChildBody] = useState("");
 
-  const [linkTarget, setLinkTarget] = useState("");
-  const [linkRel, setLinkRel] = useState<LinkRel>("leads-to");
-
   const [answer, setAnswer] = useState("");
+  const [answerOpen, setAnswerOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -80,11 +78,6 @@ export function SidePanel({
     }
     return list;
   }, [map.nodes, nodeId]);
-  const otherNodes = useMemo(
-    () => map.nodes.filter((item) => item.id !== nodeId),
-    [map.nodes, nodeId],
-  );
-
   async function run(action: () => Promise<void>, fallbackMessage: string) {
     setBusy(true);
     setError(null);
@@ -185,19 +178,6 @@ export function SidePanel({
     }, "Could not add child").catch(() => undefined);
   }
 
-  function handleAddLink(event: FormEvent) {
-    event.preventDefault();
-    if (!node) return;
-    if (!linkTarget) {
-      setError("Pick a node to link to.");
-      return;
-    }
-    run(async () => {
-      await api.linkNodes(node.id, linkTarget, linkRel);
-      setLinkTarget("");
-      onChanged();
-    }, "Could not add cross-link").catch(() => undefined);
-  }
 
   function handleUnlink(from: string, to: string, rel: LinkRel) {
     run(async () => {
@@ -215,8 +195,6 @@ export function SidePanel({
     }, "Could not delete node").catch(() => undefined);
   }
 
-  const statusOptions = NODE_STATUSES.filter((status) => status !== "rejected");
-
   return (
     <aside className="side-panel" aria-label="Node details">
       <div className="panel-header">
@@ -226,8 +204,9 @@ export function SidePanel({
               <span className={`panel-type-icon type-${node.type}`}>
                 <NodeTypeIcon type={node.type} size={16} />
               </span>
-              <span>{node.type}</span>
-              <span className={`status-badge status-badge-${node.status}`}>{node.status}</span>
+              {node.status !== "active" && (
+                <span className={`status-badge status-badge-${node.status}`}>{node.status}</span>
+              )}
               {node.draft && <span className="draft-chip">draft</span>}
             </>
           ) : (
@@ -257,62 +236,241 @@ export function SidePanel({
             <div className="node-id" title="Node id">
               {node.id}
             </div>
-          </section>
-
-          <section className="panel-section">
-            <div className="panel-section-head">
-              <h3>Note</h3>
+            <div className="quick-actions">
               <button
                 className="button secondary small"
                 onClick={() => onEditNote(node.id)}
               >
                 <Pencil size={14} /> Edit note
               </button>
+              <button
+                className="button secondary small"
+                onClick={() => setChildOpen((open) => !open)}
+                aria-expanded={childOpen}
+              >
+                <Plus size={14} /> Add child
+              </button>
+              <button
+                className="button secondary small"
+                onClick={() => onStartLink(node.id)}
+                disabled={busy}
+              >
+                <Link2 size={14} /> Link
+              </button>
+              {node.type === "question" && node.status !== "answered" && (
+                <button
+                  className="button secondary small"
+                  onClick={() => setAnswerOpen((open) => !open)}
+                  aria-expanded={answerOpen}
+                >
+                  <Check size={14} /> Answer
+                </button>
+              )}
+              <button className="button secondary small" onClick={handlePark} disabled={busy}>
+                <Pause size={14} /> {node.status === "parked" ? "Resume" : "Park"}
+              </button>
+              {node.status !== "committed" && node.status !== "rejected" && (
+                <button
+                  className="button secondary small"
+                  onClick={() => handleStatusChange("committed")}
+                  disabled={busy}
+                >
+                  Commit
+                </button>
+              )}
+              {node.status !== "rejected" && (
+                <button
+                  className="button secondary small danger-text"
+                  onClick={() => setRejectOpen((open) => !open)}
+                  aria-expanded={rejectOpen}
+                >
+                  <Ban size={14} /> Reject
+                </button>
+              )}
+              <button
+                className="button secondary small danger-text"
+                onClick={() => setConfirmDelete(true)}
+                disabled={busy || hasChildren || isCenter}
+                title={
+                  isCenter
+                    ? "The center idea cannot be deleted"
+                    : hasChildren
+                      ? "Only childless nodes can be deleted"
+                      : "Delete this node"
+                }
+              >
+                <Trash2 size={14} /> Delete
+              </button>
             </div>
-            <div
-              className="markdown-frame note-preview"
-              onClick={() => onEditNote(node.id)}
-              title="Edit note"
-            >
-              <MarkdownView source={node.body} />
-            </div>
-            {node.draft && <p className="form-hint">Draft — saving the note clears the draft mark.</p>}
           </section>
+
+          {(childOpen || rejectOpen || confirmDelete || answerOpen) && (
+            <section className="panel-section">
+              {answerOpen && node.type === "question" && node.status !== "answered" && (
+                <form className="subform" onSubmit={handleAnswer}>
+                  <div className="subform-title">Answer question</div>
+                  <label className="meta-field">
+                    <span className="meta-label">Answer</span>
+                    <textarea
+                      value={answer}
+                      onChange={(event) => setAnswer(event.target.value)}
+                      placeholder="Write the settled answer…"
+                      rows={3}
+                      aria-label="Answer"
+                      disabled={busy}
+                      autoFocus
+                    />
+                  </label>
+                  <div className="subform-actions">
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      onClick={() => setAnswerOpen(false)}
+                      disabled={busy}
+                    >
+                      Cancel
+                    </button>
+                    <button type="submit" className="button primary small" disabled={busy}>
+                      <Check size={14} /> Answer question
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {childOpen && (
+                <form className="subform" onSubmit={handleAddChild}>
+                  <div className="subform-title">New child node</div>
+                  <div className="meta-grid">
+                    <label className="meta-field">
+                      <span className="meta-label">Type</span>
+                      <select
+                        value={childType}
+                        onChange={(event) => setChildType(event.target.value as NodeType)}
+                        disabled={busy}
+                      >
+                        {NODE_TYPES.map((type) => (
+                          <option key={type} value={type}>
+                            {type}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="meta-field">
+                      <span className="meta-label">Title</span>
+                      <input
+                        value={childTitle}
+                        onChange={(event) => setChildTitle(event.target.value)}
+                        placeholder="One-line concept"
+                        maxLength={200}
+                        disabled={busy}
+                      />
+                    </label>
+                  </div>
+                  <label className="meta-field">
+                    <span className="meta-label">Note (optional)</span>
+                    <textarea
+                      value={childBody}
+                      onChange={(event) => setChildBody(event.target.value)}
+                      rows={2}
+                      placeholder="Short markdown note…"
+                      disabled={busy}
+                    />
+                  </label>
+                  <div className="subform-actions">
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      onClick={() => setChildOpen(false)}
+                      disabled={busy}
+                    >
+                      Cancel
+                    </button>
+                    <button type="submit" className="button primary small" disabled={busy}>
+                      Add child
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {rejectOpen && (
+                <form className="subform" onSubmit={handleReject}>
+                  <div className="subform-title">Reject node</div>
+                  <label className="meta-field">
+                    <span className="meta-label">Reason (required)</span>
+                    <textarea
+                      value={rejectReason}
+                      onChange={(event) => setRejectReason(event.target.value)}
+                      rows={2}
+                      placeholder="Why is this branch dead?"
+                      aria-required="true"
+                      disabled={busy}
+                      autoFocus
+                    />
+                  </label>
+                  <div className="subform-actions">
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      onClick={() => setRejectOpen(false)}
+                      disabled={busy}
+                    >
+                      Cancel
+                    </button>
+                    <button type="submit" className="button danger small" disabled={busy}>
+                      Reject node
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {confirmDelete && (
+                <div className="subform danger-subform">
+                  <div className="subform-title">Delete this node?</div>
+                  <p className="muted small-text">This removes the markdown file. It cannot be undone in the app.</p>
+                  <div className="subform-actions">
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      onClick={() => setConfirmDelete(false)}
+                      disabled={busy}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="button danger small"
+                      onClick={() => {
+                        setConfirmDelete(false);
+                        handleDelete();
+                      }}
+                      disabled={busy}
+                    >
+                      Delete node
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
 
           <section className="panel-section">
             <div className="panel-section-head">
-              <h3>Details</h3>
+              <h3>Type</h3>
             </div>
-            <div className="meta-grid">
-              <label className="meta-field">
-                <span className="meta-label">Type</span>
-                <select
-                  value={node.type}
-                  onChange={(event) => handleTypeChange(event.target.value as NodeType)}
+            <div className="type-picker" role="group" aria-label="Node type">
+              {NODE_TYPES.map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  className={`type-button${node.type === type ? " is-active" : ""}`}
+                  aria-pressed={node.type === type}
+                  onClick={() => handleTypeChange(type)}
                   disabled={busy}
                 >
-                  {NODE_TYPES.map((type) => (
-                    <option key={type} value={type}>
-                      {type}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="meta-field">
-                <span className="meta-label">Status</span>
-                <select
-                  value={node.status === "rejected" ? "rejected" : node.status}
-                  onChange={(event) => handleStatusChange(event.target.value as NodeStatus)}
-                  disabled={busy}
-                >
-                  {node.status === "rejected" && <option value="rejected">rejected</option>}
-                  {statusOptions.map((status) => (
-                    <option key={status} value={status}>
-                      {status}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  <NodeTypeIcon type={type} size={14} />
+                  <span>{type}</span>
+                </button>
+              ))}
             </div>
             <div className="meta-row">
               <span className="meta-label">Parent</span>
@@ -334,6 +492,20 @@ export function SidePanel({
                 <span>{node.rejected_reason}</span>
               </div>
             )}
+          </section>
+
+          <section className="panel-section">
+            <div className="panel-section-head">
+              <h3>Note</h3>
+            </div>
+            <div
+              className="markdown-frame note-preview"
+              onClick={() => onEditNote(node.id)}
+              title="Edit note"
+            >
+              <MarkdownView source={node.body} />
+            </div>
+            {node.draft && <p className="form-hint">Draft — saving the note clears the draft mark.</p>}
           </section>
 
           <section className="panel-section">
@@ -399,217 +571,6 @@ export function SidePanel({
                   ))}
                 </ul>
               </>
-            )}
-            <form className="link-form" onSubmit={handleAddLink}>
-              <select
-                aria-label="Link to node"
-                value={linkTarget}
-                onChange={(event) => setLinkTarget(event.target.value)}
-                disabled={otherNodes.length === 0 || busy}
-              >
-                <option value="">
-                  {otherNodes.length === 0 ? "No other nodes" : "Link to…"}
-                </option>
-                {otherNodes.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.title} ({item.type})
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Link relation"
-                value={linkRel}
-                onChange={(event) => setLinkRel(event.target.value as LinkRel)}
-                disabled={busy}
-              >
-                {LINK_RELS.map((rel) => (
-                  <option key={rel} value={rel}>
-                    {rel}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="submit"
-                className="button secondary small"
-                disabled={busy || otherNodes.length === 0 || !linkTarget}
-              >
-                <Link2 size={14} /> Add link
-              </button>
-            </form>
-          </section>
-
-          {node.type === "question" && node.status !== "answered" && (
-            <section className="panel-section">
-              <div className="panel-section-head">
-                <h3>Answer question</h3>
-              </div>
-              <form className="stack-form" onSubmit={handleAnswer}>
-                <textarea
-                  value={answer}
-                  onChange={(event) => setAnswer(event.target.value)}
-                  placeholder="Write the settled answer…"
-                  rows={3}
-                  aria-label="Answer"
-                />
-                <button type="submit" className="button primary small" disabled={busy}>
-                  <Check size={14} /> Answer question
-                </button>
-              </form>
-            </section>
-          )}
-
-          <section className="panel-section actions-section">
-            <div className="panel-section-head">
-              <h3>Actions</h3>
-            </div>
-            <div className="action-buttons">
-              <button
-                className="button secondary small"
-                onClick={() => setChildOpen((open) => !open)}
-                aria-expanded={childOpen}
-              >
-                <Plus size={14} /> Add child
-              </button>
-              <button className="button secondary small" onClick={handlePark} disabled={busy}>
-                <Pause size={14} /> {node.status === "parked" ? "Resume" : "Park"}
-              </button>
-              {node.status !== "rejected" && (
-                <button
-                  className="button secondary small danger-text"
-                  onClick={() => setRejectOpen((open) => !open)}
-                  aria-expanded={rejectOpen}
-                >
-                  <Ban size={14} /> Reject
-                </button>
-              )}
-              <button
-                className="button secondary small danger-text"
-                onClick={() => setConfirmDelete(true)}
-                disabled={busy || hasChildren || isCenter}
-                title={
-                  isCenter
-                    ? "The center idea cannot be deleted"
-                    : hasChildren
-                      ? "Only childless nodes can be deleted"
-                      : "Delete this node"
-                }
-              >
-                <Trash2 size={14} /> Delete
-              </button>
-            </div>
-
-            {childOpen && (
-              <form className="subform" onSubmit={handleAddChild}>
-                <div className="subform-title">New child node</div>
-                <div className="meta-grid">
-                  <label className="meta-field">
-                    <span className="meta-label">Type</span>
-                    <select
-                      value={childType}
-                      onChange={(event) => setChildType(event.target.value as NodeType)}
-                      disabled={busy}
-                    >
-                      {NODE_TYPES.map((type) => (
-                        <option key={type} value={type}>
-                          {type}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="meta-field">
-                    <span className="meta-label">Title</span>
-                    <input
-                      value={childTitle}
-                      onChange={(event) => setChildTitle(event.target.value)}
-                      placeholder="One-line concept"
-                      maxLength={200}
-                      disabled={busy}
-                    />
-                  </label>
-                </div>
-                <label className="meta-field">
-                  <span className="meta-label">Note (optional)</span>
-                  <textarea
-                    value={childBody}
-                    onChange={(event) => setChildBody(event.target.value)}
-                    rows={2}
-                    placeholder="Short markdown note…"
-                    disabled={busy}
-                  />
-                </label>
-                <div className="subform-actions">
-                  <button
-                    type="button"
-                    className="button secondary small"
-                    onClick={() => setChildOpen(false)}
-                    disabled={busy}
-                  >
-                    Cancel
-                  </button>
-                  <button type="submit" className="button primary small" disabled={busy}>
-                    Add child
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {rejectOpen && (
-              <form className="subform" onSubmit={handleReject}>
-                <div className="subform-title">Reject node</div>
-                <label className="meta-field">
-                  <span className="meta-label">Reason (required)</span>
-                  <textarea
-                    value={rejectReason}
-                    onChange={(event) => setRejectReason(event.target.value)}
-                    rows={2}
-                    placeholder="Why is this branch dead?"
-                    aria-required="true"
-                    disabled={busy}
-                    autoFocus
-                  />
-                </label>
-                <div className="subform-actions">
-                  <button
-                    type="button"
-                    className="button secondary small"
-                    onClick={() => setRejectOpen(false)}
-                    disabled={busy}
-                  >
-                    Cancel
-                  </button>
-                  <button type="submit" className="button danger small" disabled={busy}>
-                    Reject node
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {confirmDelete && (
-              <div className="subform danger-subform">
-                <div className="subform-title">Delete this node?</div>
-                <p className="muted small-text">This removes the markdown file. It cannot be undone in the app.</p>
-                <div className="subform-actions">
-                  <button
-                    type="button"
-                    className="button secondary small"
-                    onClick={() => setConfirmDelete(false)}
-                    disabled={busy}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className="button danger small"
-                    onClick={() => {
-                      setConfirmDelete(false);
-                      handleDelete();
-                    }}
-                    disabled={busy}
-                  >
-                    Delete node
-                  </button>
-                </div>
-              </div>
             )}
           </section>
         </div>

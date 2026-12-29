@@ -297,6 +297,7 @@ export function ProjectMode({
                 onClose={() => selectNode(null)}
                 onSelectNode={selectNode}
                 onEditNote={(nodeId) => setEditingNodeId(nodeId)}
+                onStartLink={() => undefined}
                 onChanged={refresh}
                 onError={(message) => showToast(message, "error")}
               />

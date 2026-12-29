@@ -1657,23 +1657,6 @@ select {
   color: var(--on-surface-faint);
 }
 
-.link-form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(105px, auto);
-  gap: 7px;
-  margin-top: 10px;
-}
-
-.link-form select {
-  padding: 6px 26px 6px 8px;
-  font-size: 12.5px;
-  min-height: 32px;
-}
-
-.link-form .button {
-  grid-column: 1 / -1;
-  justify-self: start;
-}
 
 .stack-form {
   display: flex;
@@ -2047,4 +2030,49 @@ select {
   .note-editor-body {
     padding: 14px 12px 20px;
   }
+}
+
+/* ---------- Side panel quick actions ---------- */
+
+.quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.type-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.type-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--on-surface-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.type-button:hover:not(:disabled) {
+  background: var(--surface-variant);
+  color: var(--on-surface);
+}
+
+.type-button.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.type-button:disabled {
+  opacity: 0.5;
 }
