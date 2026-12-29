@@ -48,6 +48,21 @@ vi.mock("./SidePanel", () => ({
   ),
 }));
 
+vi.mock("./HermesDock", () => ({
+  HermesDock: ({
+    open,
+    onOpenChange,
+  }: {
+    mapId: string;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+  }) => (
+    <div data-testid="hermes-dock" data-open={open ? "true" : "false"}>
+      <button onClick={() => onOpenChange(!open)}>toggle hermes</button>
+    </div>
+  ),
+}));
+
 const root: NodeSummary = {
   id: "n-root",
   map: "map",
@@ -142,5 +157,51 @@ describe("ProjectMode click-to-link", () => {
       expect(screen.queryByRole("button", { name: "supports" })).not.toBeInTheDocument(),
     );
     expect(api.linkNodes).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProjectMode Hermes dock", () => {
+  beforeEach(() => {
+    vi.mocked(api.getMap).mockReset().mockResolvedValue({ ...map, nodes: [] });
+    vi.mocked(api.getNode).mockReset();
+  });
+
+  it("opens Hermes by default on an empty map and offers Ask Hermes", async () => {
+    render(
+      <ProjectMode
+        mapId="map"
+        eventTick={0}
+        onExit={vi.fn()}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+    expect(await screen.findByRole("button", { name: /ask hermes/i })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId("hermes-dock").dataset.open).toBe("true"),
+    );
+    expect(
+      screen.queryByText(/ask the creater agent in hermes/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("opens Hermes from the top bar on a map with nodes", async () => {
+    vi.mocked(api.getMap).mockResolvedValue(structuredClone(map));
+    render(
+      <ProjectMode
+        mapId="map"
+        eventTick={0}
+        onExit={vi.fn()}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("hermes-dock").dataset.open).toBe("false"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^hermes$/i }));
+    await waitFor(() =>
+      expect(screen.getByTestId("hermes-dock").dataset.open).toBe("true"),
+    );
   });
 });

@@ -41,6 +41,40 @@ Open `http://localhost:8000/`; health is `GET /healthz`; MCP is at `/mcp` (Beare
 `CREATER_MCP_TOKEN` is set). The built UI is required for `/`; rebuilding after frontend changes only needs
 `npm run build` in `frontend/`.
 
+## In-app Hermes (optional)
+
+Creater can show a Hermes dock that talks to a Hermes API server over HTTP.
+Hermes stays in its own container; the `hermes` binary is not installed in the
+Creater image. Configure Creater's server environment (never expose the key to
+the browser):
+
+```sh
+CREATER_HERMES_URL=http://hermes:8642   # reachable from the Creater container
+CREATER_HERMES_KEY=<matches Hermes API_SERVER_KEY>
+CREATER_HERMES_PROFILE=creater         # only for gateway.multiplex_profiles
+```
+
+Hermes side:
+
+- Enable the `api_server` platform in the `creater` profile
+  (`platforms.api_server.enabled: true`), bind a private container-network
+  address (e.g. `0.0.0.0:8642`), and set a strong `API_SERVER_KEY` (at least 16
+  chars; `openssl rand -hex 32`).
+- Put the Creater and Hermes containers on a shared Docker network (or another
+  private reachable URL). Do not publish the API-server port publicly; the
+  endpoint can execute terminal-capable tools.
+- Ensure the profile's `creater` MCP entry points at Creater on that network
+  (`http://creater:8000/mcp` or the host port) and that the API-server agent can
+  call the Creater tools.
+- If the Hermes gateway uses `gateway.multiplex_profiles: true`, set
+  `CREATER_HERMES_PROFILE=creater` and use the profile-scoped key; otherwise
+  point `CREATER_HERMES_URL` at that profile's own listener and leave the
+  profile variable blank.
+
+If these variables are unset or Hermes is unreachable, the dock shows a
+one-line reason and the rest of Creater stays fully usable. Tool approvals are
+surfaced as `Approve once` / `Deny`; only those two choices are accepted.
+
 ## Tests and Make targets
 
 ```sh

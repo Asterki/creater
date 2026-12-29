@@ -2313,3 +2313,9 @@ select {
     max-height: calc(100vh - 120px);
   }
 }
+
+.empty-map-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

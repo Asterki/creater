@@ -134,6 +134,21 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   empty map offers **Add first idea** (inline title + optional note) instead of
   a dead-end instruction.
 
+## Hermes dock
+
+- A compact composer bar (`Ask Hermes…`, Send, Model, Stop) sits bottom-center
+  over the canvas. Sending expands a bottom sheet overlay (max 60vh desktop,
+  full-height on mobile) with transcript, streaming text, tool lines, approval
+  cards and a collapse control; it is never a split column.
+- Sessions are per map (`creater-<map_id>`) on the remote Hermes API server;
+  history reloads from Hermes messages when the dock opens.
+- The model popover uses selects populated from Hermes `/api/model/options`
+  (provider, model, reasoning) and stores the preference in localStorage.
+- Approval cards show the command with `Approve once` and `Deny`; Creater's
+  proxy rejects all other choices.
+- When Hermes is unconfigured or unreachable, the dock shows one plain-language
+  line and disables the composer without affecting the rest of the app.
+
 ## Writing and usability
 
 - Keep copy short and active. Labels name what the control does: "Create map",

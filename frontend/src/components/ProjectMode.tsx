@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
+  Bot,
   Ghost,
   LoaderCircle,
   Package,
@@ -19,6 +20,7 @@ import {
   type NodeRecord,
 } from "../types";
 import { GraphCanvas } from "./GraphCanvas";
+import { HermesDock } from "./HermesDock";
 import { NoteEditorPage } from "./NoteEditorPage";
 import { PackageDialog } from "./PackageDialog";
 import { SidePanel } from "./SidePanel";
@@ -59,6 +61,8 @@ export function ProjectMode({
   const [emptyTitle, setEmptyTitle] = useState("");
   const [emptyNote, setEmptyNote] = useState("");
   const [creatingFirst, setCreatingFirst] = useState(false);
+  const [hermesOpen, setHermesOpen] = useState(false);
+  const hermesInitializedRef = useRef(false);
   const [packaging, setPackaging] = useState(false);
   const [packageResult, setPackageResult] = useState<{ path: string; text: string } | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -86,6 +90,10 @@ export function ProjectMode({
         if (cancelled) return;
         setMapData(data);
         setLoadError(null);
+        if (!hermesInitializedRef.current) {
+          hermesInitializedRef.current = true;
+          setHermesOpen(data.nodes.length === 0);
+        }
       })
       .catch((error) => {
         if (cancelled) return;
@@ -282,6 +290,14 @@ export function ProjectMode({
             {packaging ? <LoaderCircle size={15} className="spin" /> : <Package size={15} />}
             <span>Package</span>
           </button>
+          <button
+            className="topbar-button"
+            onClick={() => setHermesOpen(true)}
+            title="Ask Hermes"
+          >
+            <Bot size={15} />
+            <span>Hermes</span>
+          </button>
           <ThemeToggle theme={theme} onToggleTheme={onToggleTheme} />
         </div>
       </header>
@@ -327,13 +343,22 @@ export function ProjectMode({
                   <h2>Start this map</h2>
                   <p>Add the first idea to start shaping this seed.</p>
                   {!emptyFormOpen ? (
-                    <button
-                      type="button"
-                      className="button primary"
-                      onClick={() => setEmptyFormOpen(true)}
-                    >
-                      <Plus size={16} /> Add first idea
-                    </button>
+                    <div className="empty-map-actions">
+                      <button
+                        type="button"
+                        className="button primary"
+                        onClick={() => setEmptyFormOpen(true)}
+                      >
+                        <Plus size={16} /> Add first idea
+                      </button>
+                      <button
+                        type="button"
+                        className="button secondary"
+                        onClick={() => setHermesOpen(true)}
+                      >
+                        <Bot size={16} /> Ask Hermes
+                      </button>
+                    </div>
                   ) : (
                     <form className="subform empty-map-form" onSubmit={handleCreateFirstIdea}>
                       <label className="meta-field">
@@ -445,6 +470,7 @@ export function ProjectMode({
                 onError={(message) => showToast(message, "error")}
               />
             )}
+            <HermesDock mapId={mapId} open={hermesOpen} onOpenChange={setHermesOpen} />
           </>
         ) : null}
       </div>
