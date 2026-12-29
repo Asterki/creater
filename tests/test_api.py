@@ -121,3 +121,30 @@ def test_create_map_accepts_status_and_tags(tmp_path):
         assert bad_status.status_code == 400
         bad_tags = client.post("/api/maps", json={"title": "Bad", "tags": "work"})
         assert bad_tags.status_code == 400
+
+
+def test_link_supports_richer_relations(tmp_path):
+    data = tmp_path / "richer-links"
+    app = create_app(Settings(data=data, port=8000, mcp_token=None), store=Store(data))
+    with TestClient(app) as client:
+        created = client.post("/api/maps", json={"title": "Relations", "seed": "seed"}).json()
+        map_id = created["id"]
+        center = client.post(
+            f"/api/maps/{map_id}/nodes",
+            json={"type": "idea", "title": "Center", "parent": None},
+        ).json()
+        target = client.post(
+            f"/api/maps/{map_id}/nodes",
+            json={"type": "concept", "title": "Target", "parent": center["id"]},
+        ).json()
+        linked = client.post(
+            "/api/links",
+            json={"from": center["id"], "to": target["id"], "rel": "opposes"},
+        )
+        assert linked.status_code == 200
+        assert {"to": target["id"], "rel": "opposes"} in linked.json()["edges"]
+        invalid = client.post(
+            "/api/links",
+            json={"from": center["id"], "to": target["id"], "rel": "not-a-rel"},
+        )
+        assert invalid.status_code == 400

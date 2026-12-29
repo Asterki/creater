@@ -17,6 +17,11 @@ export const LINK_RELS = [
   "supports",
   "answers",
   "source-of",
+  "opposes",
+  "assumes",
+  "alternative",
+  "questions",
+  "related",
 ] as const;
 
 export type MapStatus = (typeof MAP_STATUSES)[number];

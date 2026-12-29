@@ -175,6 +175,29 @@ describe("ProjectMode click-to-link", () => {
     expect(screen.queryByText(/choose a node to link to/i)).not.toBeInTheDocument();
   });
 
+  it("offers sentence-case labels for richer relations", async () => {
+    render(
+      <ProjectMode
+        mapId="map"
+        eventTick={0}
+        onExit={vi.fn()}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("select n-root"));
+    await waitFor(() => expect(screen.getByText("start link")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("start link"));
+    fireEvent.click(screen.getByText("select n-child"));
+    expect(screen.getByRole("button", { name: "leads to" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "related to" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "opposes" }));
+    await waitFor(() =>
+      expect(api.linkNodes).toHaveBeenCalledWith("n-root", "n-child", "opposes"),
+    );
+  });
+
   it("submits only one link when a relation button is double-clicked", async () => {
     let resolveLink: (value: NodeSummary) => void = () => undefined;
     vi.mocked(api.linkNodes).mockReturnValueOnce(

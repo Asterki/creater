@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { api, errorMessage } from "../api";
+import { LINK_REL_LABELS } from "../lib/links";
 import {
   buildThinkingPrompt,
   movesFor,
@@ -546,7 +547,7 @@ export function ProjectMode({
                     className="button secondary small"
                     onClick={() => void handleCreateLink(rel)}
                   >
-                    {rel}
+                    {LINK_REL_LABELS[rel]}
                   </button>
                 ))}
                 <button

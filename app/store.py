@@ -19,7 +19,19 @@ from .git_layer import GitLayer
 MAP_STATUSES = {"shaping", "parked", "committed", "archived"}
 NODE_TYPES = {"idea", "concept", "question", "decision", "evidence", "branch", "brief", "project"}
 NODE_STATUSES = {"active", "answered", "parked", "rejected", "committed"}
-LINK_RELS = {"leads-to", "depends-on", "blocks", "supports", "answers", "source-of"}
+LINK_RELS = {
+    "leads-to",
+    "depends-on",
+    "blocks",
+    "supports",
+    "answers",
+    "source-of",
+    "opposes",
+    "assumes",
+    "alternative",
+    "questions",
+    "related",
+}
 BASE36 = string.digits + string.ascii_lowercase
 
 MAP_KEYS = ("id", "title", "status", "created", "updated", "tags")
