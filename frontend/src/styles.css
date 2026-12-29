@@ -2102,3 +2102,214 @@ select {
   margin-top: 14px;
   width: 100%;
 }
+
+/* ---------- In-app Hermes dock ---------- */
+
+.hermes-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 28;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(720px, calc(100% - 32px));
+  pointer-events: none;
+}
+
+.hermes-dock > * {
+  pointer-events: auto;
+}
+
+.hermes-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: 60vh;
+  min-height: 140px;
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+
+.hermes-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px 8px 12px;
+  background: var(--canvas-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  flex: 0 0 auto;
+}
+
+.hermes-sheet-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hermes-transcript {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hermes-empty,
+.hermes-unavailable {
+  margin: 0;
+  color: var(--on-surface-muted);
+  font-size: 13px;
+}
+
+.hermes-unavailable {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.hermes-message {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 1.45;
+  max-width: 92%;
+}
+
+.hermes-message p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hermes-message-user {
+  align-self: flex-end;
+  padding: 6px 9px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+}
+
+.hermes-message-assistant {
+  align-self: flex-start;
+}
+
+.hermes-message-error {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-md);
+  padding: 6px 9px;
+}
+
+.hermes-role {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--on-surface-faint);
+}
+
+.hermes-tool-line {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--on-surface-faint);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hermes-approval-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-md);
+  background: var(--warning-soft);
+  font-size: 12px;
+}
+
+.hermes-approval-card code {
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 4px 6px;
+  overflow-wrap: anywhere;
+}
+
+.hermes-approval-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.hermes-approval-resolved {
+  color: var(--on-surface-muted);
+  font-size: 12px;
+}
+
+.hermes-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 8px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.hermes-composer textarea {
+  flex: 1 1 auto;
+  min-height: 34px;
+  max-height: 120px;
+  padding: 7px 9px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--canvas);
+  resize: vertical;
+}
+
+.hermes-composer .button {
+  flex: 0 0 auto;
+  min-height: 32px;
+}
+
+.hermes-model-button {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hermes-model-popover {
+  align-self: flex-end;
+  width: min(320px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+@media (max-width: 720px) {
+  .hermes-dock {
+    bottom: 8px;
+    width: calc(100% - 16px);
+  }
+
+  .hermes-sheet {
+    max-height: calc(100vh - 120px);
+  }
+}
