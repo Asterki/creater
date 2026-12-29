@@ -1,8 +1,11 @@
+import { useEffect } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectMode } from "./ProjectMode";
 import { api } from "../api";
 import type { MapRecord, NodeRecord, NodeSummary } from "../types";
+
+const noteMocks = vi.hoisted(() => ({ flush: vi.fn() }));
 
 vi.mock("../api", () => ({
   api: {
@@ -43,9 +46,32 @@ vi.mock("./GraphCanvas", () => ({
 }));
 
 vi.mock("./SidePanel", () => ({
-  SidePanel: ({ onStartLink }: { onStartLink: (id: string) => void }) => (
-    <button onClick={() => onStartLink("n-root")}>start link</button>
+  SidePanel: ({
+    onStartLink,
+    onEditNote,
+  }: {
+    onStartLink: (id: string) => void;
+    onEditNote: (id: string) => void;
+  }) => (
+    <>
+      <button onClick={() => onStartLink("n-root")}>start link</button>
+      <button onClick={() => onEditNote("n-root")}>edit note</button>
+    </>
   ),
+}));
+
+vi.mock("./NoteEditorPage", () => ({
+  NoteEditorPage: ({
+    registerFlush,
+  }: {
+    registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
+  }) => {
+    useEffect(() => {
+      registerFlush?.(() => noteMocks.flush());
+      return () => registerFlush?.(null);
+    }, [registerFlush]);
+    return <div data-testid="note-editor">Note editor</div>;
+  },
 }));
 
 vi.mock("./HermesDock", () => ({
@@ -137,6 +163,35 @@ describe("ProjectMode click-to-link", () => {
     expect(screen.queryByText(/choose a node to link to/i)).not.toBeInTheDocument();
   });
 
+  it("submits only one link when a relation button is double-clicked", async () => {
+    let resolveLink: (value: NodeSummary) => void = () => undefined;
+    vi.mocked(api.linkNodes).mockReturnValueOnce(
+      new Promise<NodeSummary>((resolve) => {
+        resolveLink = resolve;
+      }),
+    );
+    render(
+      <ProjectMode
+        mapId="map"
+        eventTick={0}
+        onExit={vi.fn()}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("select n-root"));
+    await waitFor(() => expect(screen.getByText("start link")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("start link"));
+    fireEvent.click(screen.getByText("select n-child"));
+    const supports = screen.getByRole("button", { name: "supports" });
+    fireEvent.click(supports);
+    fireEvent.click(supports);
+    expect(api.linkNodes).toHaveBeenCalledTimes(1);
+    resolveLink(structuredClone(root));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "supports" })).not.toBeInTheDocument());
+  });
+
   it("cancels link mode with Escape without creating a link", async () => {
     render(
       <ProjectMode
@@ -203,5 +258,58 @@ describe("ProjectMode Hermes dock", () => {
     await waitFor(() =>
       expect(screen.getByTestId("hermes-dock").dataset.open).toBe("true"),
     );
+  });
+});
+
+describe("ProjectMode exit guard", () => {
+  beforeEach(() => {
+    vi.mocked(api.getMap).mockReset().mockResolvedValue(structuredClone(map));
+    vi.mocked(api.getNode).mockReset().mockResolvedValue(rootRecord);
+    noteMocks.flush.mockReset();
+  });
+
+  async function openEditor() {
+    render(
+      <ProjectMode
+        mapId="map"
+        eventTick={0}
+        onExit={exitSpy}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("select n-root"));
+    await waitFor(() => expect(screen.getByRole("button", { name: /edit note/i })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /edit note/i }));
+    await waitFor(() => expect(screen.getByTestId("note-editor")).toBeInTheDocument());
+  }
+
+  const exitSpy = vi.fn();
+
+  it("flushes the open editor before exiting and stays open on failure", async () => {
+    exitSpy.mockReset();
+    noteMocks.flush.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await openEditor();
+    fireEvent.click(screen.getByRole("button", { name: /all maps/i }));
+    await waitFor(() => expect(noteMocks.flush).toHaveBeenCalledTimes(1));
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(screen.getByTestId("note-editor")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /all maps/i }));
+    await waitFor(() => expect(noteMocks.flush).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(exitSpy).toHaveBeenCalledOnce());
+  });
+
+  it("flushes on browser back and restores the history entry if saving fails", async () => {
+    exitSpy.mockReset();
+    noteMocks.flush.mockResolvedValue(false);
+    const pushSpy = vi.spyOn(window.history, "pushState");
+    await openEditor();
+    fireEvent(window, new PopStateEvent("popstate"));
+    await waitFor(() => expect(noteMocks.flush).toHaveBeenCalled());
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(pushSpy).toHaveBeenCalledWith({ createrProject: true }, "");
+    pushSpy.mockRestore();
   });
 });

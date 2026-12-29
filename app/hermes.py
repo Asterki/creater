@@ -247,6 +247,7 @@ async def stream_chat(
     headers = _headers(settings, accept="text/event-stream")
     done_emitted = False
     error_emitted = False
+    completed_seen = False
     completed_content = ""
     async with httpx.AsyncClient(timeout=STREAM_TIMEOUT) as client:
         try:
@@ -275,7 +276,7 @@ async def stream_chat(
                 data_lines: list[str] = []
 
                 async def dispatch() -> list[dict[str, Any]]:
-                    nonlocal event_name, data_lines, done_emitted, error_emitted, completed_content
+                    nonlocal event_name, data_lines, done_emitted, error_emitted, completed_seen, completed_content
                     if not data_lines:
                         event_name = None
                         return []
@@ -291,6 +292,8 @@ async def stream_chat(
                     if not isinstance(payload, dict):
                         return []
                     actual_name = name or payload.get("event") or payload.get("type")
+                    if actual_name in ("assistant.completed", "run.completed"):
+                        completed_seen = True
                     if actual_name == "assistant.completed":
                         content = payload.get("content")
                         if isinstance(content, str):
@@ -327,7 +330,10 @@ async def stream_chat(
                 yield {"type": "error", "message": "Hermes is not reachable."}
             return
     if not done_emitted and not error_emitted:
-        yield {"type": "done", "content": completed_content}
+        if completed_seen:
+            yield {"type": "done", "content": completed_content}
+        else:
+            yield {"type": "error", "message": "Hermes stream ended unexpectedly."}
 
 
 async def resolve_approval(

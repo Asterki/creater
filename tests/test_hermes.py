@@ -148,6 +148,8 @@ class Handler(BaseHTTPRequestHandler):
                     b'event: approval.request\ndata: {"run_id":"run-1","request_id":"req-1","command":"rm -rf /","choices":["once","deny"]}\n\n'
                 )
                 self.wfile.write(b'event: done\ndata: {}\n\n')
+            elif STATE.stream_mode == "truncated":
+                self.wfile.write(b'event: assistant.delta\ndata: {"delta":"Partial"}\n\n')
             elif STATE.stream_mode == "slow":
                 self.wfile.write(
                     b'event: assistant.delta\ndata: {"delta":"Slow"}\n\n'
@@ -330,3 +332,13 @@ def test_validation_and_approval_guards():
         asyncio.run(resolve_approval(settings_for(url), run_id="run-1", request_id="req-1", choice="once"))
         approval_request = next(r for r in STATE.requests if r["path"] == "/v1/runs/run-1/approval")
         assert json.loads(approval_request["body"]) == {"choice": "once", "request_id": "req-1"}
+
+
+def test_stream_eof_before_terminal_event_is_an_error():
+    with fake_hermes() as url:
+        STATE.sessions.add("creater-map-1")
+        STATE.stream_mode = "truncated"
+        events = collect(stream_chat(settings_for(url), "map-1", "hello"))
+        assert {"type": "text", "text": "Partial"} in events
+        assert events[-1]["type"] == "error"
+        assert all(event["type"] != "done" for event in events)

@@ -1804,7 +1804,7 @@ select {
   box-shadow: var(--shadow-md);
   font-size: 13px;
   line-height: 1.45;
-  z-index: 70;
+  z-index: 90;
 }
 
 .toast-error {
@@ -2318,4 +2318,9 @@ select {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.note-editor-error {
+  font-size: 12px;
+  color: var(--danger);
 }

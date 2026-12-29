@@ -112,4 +112,29 @@ describe("NoteEditorPage", () => {
     expect(onError).toHaveBeenCalledTimes(2);
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it("registers a flush function that saves the latest draft", async () => {
+    const registerFlush = vi.fn();
+    render(
+      <NoteEditorPage
+        node={node}
+        onClose={vi.fn()}
+        onChanged={vi.fn()}
+        onError={vi.fn()}
+        registerFlush={registerFlush}
+      />,
+    );
+    const flush = registerFlush.mock.calls[0][0] as () => Promise<boolean>;
+    fireEvent.change(screen.getByLabelText(/note/i), { target: { value: "Flushed note" } });
+    let result = false;
+    await act(async () => {
+      result = await flush();
+    });
+    expect(result).toBe(true);
+    expect(api.patchNode).toHaveBeenCalledWith("n-abc123", {
+      title: "Streak counter",
+      body: "Flushed note",
+      draft: false,
+    });
+  });
 });

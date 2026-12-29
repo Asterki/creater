@@ -133,6 +133,29 @@ describe("HermesDock", () => {
     );
   });
 
+  it("keeps an approval unresolved and retryable when resolving fails", async () => {
+    vi.mocked(resolveHermesApproval).mockRejectedValue(new Error("Approval expired"));
+    vi.mocked(streamHermes).mockImplementation(async function* (): AsyncGenerator<HermesEvent> {
+      yield {
+        type: "approval",
+        run_id: "run-1",
+        request_id: "req-1",
+        command: "rm -rf /",
+        choices: ["once", "deny"],
+      };
+      yield { type: "done", content: "" };
+    });
+    renderDock();
+    await waitFor(() => expect(getHermesOptions).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText("Ask Hermes"), { target: { value: "clean up" } });
+    fireEvent.click(screen.getByRole("button", { name: /send/i }));
+    expect(await screen.findByText("rm -rf /")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /approve once/i }));
+    expect(await screen.findByText("Approval expired")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /approve once/i })).toBeEnabled();
+    expect(screen.queryByText("Approved once")).not.toBeInTheDocument();
+  });
+
   it("stops streaming and returns to idle when Stop is clicked", async () => {
     let captured: AbortSignal | undefined;
     vi.mocked(streamHermes).mockImplementation(async function* (

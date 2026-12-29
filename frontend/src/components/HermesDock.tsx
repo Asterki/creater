@@ -27,6 +27,7 @@ type Entry =
       requestId?: string;
       command: string;
       choices: string[];
+      pending?: "once" | "deny";
       resolved?: "once" | "deny";
     }
   | { id: string; kind: "error"; text: string };
@@ -279,18 +280,31 @@ export function HermesDock({ mapId, open, onOpenChange }: HermesDockProps) {
   }
 
   async function handleApproval(entry: Extract<Entry, { kind: "approval" }>, choice: "once" | "deny") {
+    if (entry.pending) return;
     setMessages((prev) =>
       prev.map((item) =>
-        item.id === entry.id && item.kind === "approval" ? { ...item, resolved: choice } : item,
+        item.id === entry.id && item.kind === "approval" ? { ...item, pending: choice } : item,
       ),
     );
     try {
       await resolveHermesApproval(entry.runId, entry.requestId, choice);
+      setMessages((prev) =>
+        prev.map((item) =>
+          item.id === entry.id && item.kind === "approval"
+            ? { ...item, pending: undefined, resolved: choice }
+            : item,
+        ),
+      );
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not resolve approval.";
       setMessages((prev) => [
-        ...prev,
-        { id: nextId(), kind: "error", text: message },
+        ...prev.map((item) =>
+          item.id === entry.id && item.kind === "approval" ? { ...item, pending: undefined } : item,
+        ),
+        {
+          id: nextId(),
+          kind: "error" as const,
+          text: error instanceof Error ? error.message : "Could not resolve approval.",
+        },
       ]);
     }
   }
@@ -416,16 +430,18 @@ export function HermesDock({ mapId, open, onOpenChange }: HermesDockProps) {
                       <button
                         type="button"
                         className="button primary small"
+                        disabled={Boolean(entry.pending)}
                         onClick={() => void handleApproval(entry, "once")}
                       >
-                        Approve once
+                        {entry.pending === "once" ? "Approving…" : "Approve once"}
                       </button>
                       <button
                         type="button"
                         className="button danger small"
+                        disabled={Boolean(entry.pending)}
                         onClick={() => void handleApproval(entry, "deny")}
                       >
-                        Deny
+                        {entry.pending === "deny" ? "Denying…" : "Deny"}
                       </button>
                     </div>
                   )}

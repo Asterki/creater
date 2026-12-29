@@ -1,7 +1,13 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api";
 import { GraphCanvas } from "./GraphCanvas";
 import type { NodeSummary } from "../types";
+
+vi.mock("../api", () => ({
+  api: { patchNode: vi.fn() },
+  errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
+}));
 
 function node(id: string, overrides: Partial<NodeSummary> = {}): NodeSummary {
   return {
@@ -89,5 +95,61 @@ describe("GraphCanvas link mode", () => {
     fireEvent.pointerUp(child, { pointerId: 1, clientX: 10, clientY: 10 });
     expect(onLinkTarget).toHaveBeenCalledWith("n-child");
     expect(onSelect).not.toHaveBeenCalled();
+
+    onLinkTarget.mockClear();
+    const source = screen.getByText("Root idea").closest(".node-card")!;
+    fireEvent.pointerDown(source, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(source, { pointerId: 1, clientX: 10, clientY: 10 });
+    expect(onLinkTarget).toHaveBeenCalledWith("n-root");
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe("GraphCanvas focus and persistence", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.mocked(api.patchNode).mockReset();
+  });
+
+  it("pans a selected node into view when its position arrives after selection", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      x: 0, y: 0, left: 0, top: 0, right: 1200, bottom: 800, width: 1200, height: 800,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const root = node("n-root", { type: "idea", title: "Root", pos: [0, 0] });
+    const child = node("n-child", { title: "Child", parent: "n-root", pos: [1100, 300] });
+    const { rerender } = render(
+      <GraphCanvas nodes={[root]} selectedId="n-child" graveyard onSelect={vi.fn()} onError={vi.fn()} panelInset={420} />,
+    );
+    rerender(
+      <GraphCanvas nodes={[root, child]} selectedId="n-child" graveyard onSelect={vi.fn()} onError={vi.fn()} panelInset={420} />,
+    );
+    await waitFor(() => {
+      const world = document.querySelector(".graph-world") as HTMLElement;
+      const match = world.style.transform.match(/translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/);
+      expect(match).not.toBeNull();
+      const [, x, , k] = match!;
+      const screenX = 1100 * Number(k) + Number(x);
+      expect(screenX).toBeLessThanOrEqual(780 - 32);
+      expect(screenX).toBeGreaterThanOrEqual(32);
+    });
+  });
+
+  it("keeps dragged positions when the position save fails", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      x: 0, y: 0, left: 0, top: 0, right: 1200, bottom: 800, width: 1200, height: 800,
+      toJSON: () => ({}),
+    } as DOMRect);
+    vi.mocked(api.patchNode).mockRejectedValue(new Error("disk full"));
+    const onError = vi.fn();
+    render(
+      <GraphCanvas nodes={[node("n-root", { type: "idea", title: "Root", pos: [0, 0] })]} selectedId={null} graveyard onSelect={vi.fn()} onError={onError} />,
+    );
+    const card = screen.getByText("Root").closest(".node-card") as HTMLElement;
+    fireEvent.pointerDown(card, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(card, { pointerId: 1, clientX: 160, clientY: 100 });
+    fireEvent.pointerUp(card, { pointerId: 1, clientX: 160, clientY: 100 });
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(expect.stringContaining("disk full")));
+    expect(parseFloat(card.style.left)).toBeGreaterThan(10);
   });
 });

@@ -11,17 +11,25 @@ interface NoteEditorPageProps {
   onClose: () => void;
   onChanged: () => void;
   onError: (message: string) => void;
+  registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
 }
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
 const AUTOSAVE_DELAY_MS = 700;
 
-export function NoteEditorPage({ node, onClose, onChanged, onError }: NoteEditorPageProps) {
+export function NoteEditorPage({
+  node,
+  onClose,
+  onChanged,
+  onError,
+  registerFlush,
+}: NoteEditorPageProps) {
   const [title, setTitle] = useState(node.title);
   const [body, setBody] = useState(node.body);
   const [preview, setPreview] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [saveError, setSaveError] = useState<string | null>(null);
   const latestRef = useRef({ title: node.title, body: node.body });
   latestRef.current = { title, body };
   const savedRef = useRef({ title: node.title, body: node.body });
@@ -41,6 +49,7 @@ export function NoteEditorPage({ node, onClose, onChanged, onError }: NoteEditor
       }
       if (!nextTitle) {
         setSaveState("error");
+        setSaveError("Title must not be empty.");
         onError("Title must not be empty.");
         return false;
       }
@@ -52,6 +61,7 @@ export function NoteEditorPage({ node, onClose, onChanged, onError }: NoteEditor
           draft: false,
         });
         savedRef.current = { title: updated.title, body: updated.body };
+        setSaveError(null);
         onChanged();
         const stillDirty =
           latestRef.current.title.trim() !== updated.title ||
@@ -59,8 +69,10 @@ export function NoteEditorPage({ node, onClose, onChanged, onError }: NoteEditor
         setSaveState(stillDirty ? "saving" : "saved");
         return true;
       } catch (error) {
+        const message = errorMessage(error);
         setSaveState("error");
-        onError(errorMessage(error));
+        setSaveError(message);
+        onError(message);
         return false;
       }
     };
@@ -85,13 +97,21 @@ export function NoteEditorPage({ node, onClose, onChanged, onError }: NoteEditor
     };
   }, [title, body, saveNow]);
 
-  const flushAndClose = useCallback(async () => {
+  const flush = useCallback(async () => {
     const first = await saveNow();
-    if (!first) return;
-    const second = await saveNow();
-    if (!second) return;
+    if (!first) return false;
+    return saveNow();
+  }, [saveNow]);
+
+  useEffect(() => {
+    registerFlush?.(flush);
+    return () => registerFlush?.(null);
+  }, [flush, registerFlush]);
+
+  const flushAndClose = useCallback(async () => {
+    if (!(await flush())) return;
     onClose();
-  }, [saveNow, onClose]);
+  }, [flush, onClose]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -153,9 +173,14 @@ export function NoteEditorPage({ node, onClose, onChanged, onError }: NoteEditor
             </span>
           )}
           {saveState === "error" && (
-            <button type="button" className="button secondary small" onClick={() => void saveNow()}>
-              Retry save
-            </button>
+            <>
+              <span className="note-editor-error" role="alert">
+                {saveError ?? "Could not save"}
+              </span>
+              <button type="button" className="button secondary small" onClick={() => void saveNow()}>
+                Retry save
+              </button>
+            </>
           )}
         </div>
       </header>

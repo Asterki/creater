@@ -55,6 +55,9 @@ export function ProjectMode({
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [linkSourceId, setLinkSourceId] = useState<string | null>(null);
   const [pendingLink, setPendingLink] = useState<{ from: string; to: string } | null>(null);
+  const editorFlushRef = useRef<(() => Promise<boolean>) | null>(null);
+  const exitInFlightRef = useRef(false);
+  const linkCreatingRef = useRef(false);
   const [isWideViewport, setIsWideViewport] = useState(window.innerWidth > 720);
   const [graveyard, setGraveyard] = useState(false);
   const [emptyFormOpen, setEmptyFormOpen] = useState(false);
@@ -134,7 +137,18 @@ export function ProjectMode({
   }, [selectedId, eventTick, localTick, showToast]);
 
   useEffect(() => {
-    const onPopState = () => onExit();
+    const onPopState = () => {
+      const flush = editorFlushRef.current;
+      if (!flush) {
+        onExit();
+        return;
+      }
+      void (async () => {
+        const ok = await flush();
+        if (ok) onExit();
+        else window.history.pushState({ createrProject: true }, "");
+      })();
+    };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, [onExit]);
@@ -145,6 +159,28 @@ export function ProjectMode({
     setLinkSourceId(null);
     setPendingLink(null);
   }, []);
+
+  const registerEditorFlush = useCallback(
+    (flush: (() => Promise<boolean>) | null) => {
+      editorFlushRef.current = flush;
+    },
+    [],
+  );
+
+  const guardExit = useCallback(async () => {
+    if (exitInFlightRef.current) return;
+    exitInFlightRef.current = true;
+    try {
+      const flush = editorFlushRef.current;
+      if (flush) {
+        const ok = await flush();
+        if (!ok) return;
+      }
+      onExit();
+    } finally {
+      exitInFlightRef.current = false;
+    }
+  }, [onExit]);
 
 
   async function handleStatusChange(next: MapStatus) {
@@ -205,13 +241,17 @@ export function ProjectMode({
   }
 
   async function handleCreateLink(rel: LinkRel) {
-    if (!pendingLink) return;
+    if (!pendingLink || linkCreatingRef.current) return;
+    linkCreatingRef.current = true;
+    const link = pendingLink;
     try {
-      await api.linkNodes(pendingLink.from, pendingLink.to, rel);
+      await api.linkNodes(link.from, link.to, rel);
       setPendingLink(null);
       refresh();
     } catch (error) {
       showToast(`Could not add link: ${errorMessage(error)}`, "error");
+    } finally {
+      linkCreatingRef.current = false;
     }
   }
 
@@ -245,7 +285,7 @@ export function ProjectMode({
   return (
     <div className="project-mode">
       <header className="top-bar">
-        <button className="topbar-exit" onClick={onExit}>
+        <button className="topbar-exit" onClick={() => void guardExit()}>
           <ArrowLeft size={16} /> All maps
         </button>
         <div className="topbar-title-block">
@@ -312,7 +352,7 @@ export function ProjectMode({
                 <button className="button secondary" onClick={refresh}>
                   <RefreshCw size={15} /> Try again
                 </button>
-                <button className="button primary" onClick={onExit}>
+                <button className="button primary" onClick={() => void guardExit()}>
                   Back to maps
                 </button>
               </div>
@@ -468,6 +508,7 @@ export function ProjectMode({
                 }}
                 onChanged={refresh}
                 onError={(message) => showToast(message, "error")}
+                registerFlush={registerEditorFlush}
               />
             )}
             <HermesDock mapId={mapId} open={hermesOpen} onOpenChange={setHermesOpen} />

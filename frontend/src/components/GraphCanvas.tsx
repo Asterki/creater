@@ -158,6 +158,7 @@ export function GraphCanvas({
 
   const positionsRef = useRef(positions);
   positionsRef.current = positions;
+  const selectedPoint = selectedId ? positions[selectedId] : undefined;
 
   const visibleNodes = useMemo(
     () => nodes.filter((node) => graveyard || node.status !== "rejected"),
@@ -250,8 +251,11 @@ export function GraphCanvas({
     });
   }, [visibleNodes, panelInset, setTransform]);
 
+  const fitViewRef = useRef(fitView);
+  fitViewRef.current = fitView;
+
   useEffect(() => {
-    const frame = requestAnimationFrame(() => fitView());
+    const frame = requestAnimationFrame(() => fitViewRef.current());
     return () => cancelAnimationFrame(frame);
     // Fit once when the canvas mounts for a map.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -259,14 +263,12 @@ export function GraphCanvas({
 
   useEffect(() => {
     const viewport = viewportRef.current;
-    if (!viewport || !selectedId || panelInset <= 0) return;
+    if (!viewport || !selectedId || panelInset <= 0 || !selectedPoint || dragRef.current) return;
     const rect = viewport.getBoundingClientRect();
     const view = visibleViewportRect(rect.width, rect.height, panelInset);
-    const point = positionsRef.current[selectedId];
-    if (!point) return;
-    const next = ensureNodeVisible(point, transformRef.current, view, 32);
+    const next = ensureNodeVisible(selectedPoint, transformRef.current, view, 32);
     if (next !== transformRef.current) animateTo(next);
-  }, [selectedId, panelInset, animateTo]);
+  }, [selectedId, panelInset, selectedPoint?.x, selectedPoint?.y, animateTo]);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -421,7 +423,7 @@ export function GraphCanvas({
     }
     if (!drag.moved) {
       if (linkSourceId && onLinkTarget) {
-        if (nodeId !== linkSourceId) onLinkTarget(nodeId);
+        onLinkTarget(nodeId);
       } else {
         onSelect(nodeId);
       }
@@ -445,11 +447,6 @@ export function GraphCanvas({
       return next;
     });
     Promise.all(updates.map((entry) => api.patchNode(entry.id, { pos: entry.pos }))).catch((error) => {
-      setPending((prev) => {
-        const next = { ...prev };
-        for (const entry of updates) delete next[entry.id];
-        return next;
-      });
       onError(`Could not save position: ${errorMessage(error)}`);
     });
   };
@@ -607,7 +604,7 @@ export function GraphCanvas({
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
                   if (linkSourceId && onLinkTarget) {
-                    if (node.id !== linkSourceId) onLinkTarget(node.id);
+                    onLinkTarget(node.id);
                   } else {
                     onSelect(node.id);
                   }
