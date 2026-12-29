@@ -463,7 +463,6 @@ export function GraphCanvas({ nodes, selectedId, graveyard, onSelect, onError }:
           const point = positions[node.id];
           if (!point) return null;
           const isRejected = node.status === "rejected";
-          const isQuestionOpen = node.type === "question" && node.status === "active";
           const reason = node.rejected_reason || "No reason recorded";
           return (
             <div
@@ -472,6 +471,7 @@ export function GraphCanvas({ nodes, selectedId, graveyard, onSelect, onError }:
                 "node-card",
                 `type-${node.type}`,
                 `status-${node.status}`,
+                node.parent === null && node.type === "idea" ? "is-center" : "",
                 node.draft ? "is-draft" : "",
                 node.id === selectedId ? "is-selected" : "",
                 isRejected ? "is-rejected" : "",
@@ -505,21 +505,18 @@ export function GraphCanvas({ nodes, selectedId, graveyard, onSelect, onError }:
                 <span className="node-type-icon" title={node.type}>
                   <NodeTypeIcon type={node.type} />
                 </span>
-                <span className="node-type-name">{node.type}</span>
                 <span className="node-badges">
-                  {isQuestionOpen && (
-                    <span className="question-glyph" title="Open question" aria-label="Open question">
-                      ?
-                    </span>
-                  )}
                   <StatusGlyph status={node.status} />
                   {node.draft && <span className="draft-chip">draft</span>}
                 </span>
               </div>
               <div className="node-title">{node.title}</div>
-              <div className="node-card-bottom">
-                <span className={`node-status status-badge-${node.status}`}>{node.status}</span>
-              </div>
+              {node.snippet && <div className="node-snippet">{node.snippet}</div>}
+              {node.status !== "active" && (
+                <div className="node-card-bottom">
+                  <span className={`node-status status-badge-${node.status}`}>{node.status}</span>
+                </div>
+              )}
               {isRejected && (
                 <div className="rejected-reason" role="tooltip">
                   <strong>Rejected</strong>

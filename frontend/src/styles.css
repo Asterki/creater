@@ -921,8 +921,8 @@ select {
 
 .node-card {
   position: absolute;
-  width: 188px;
-  padding: 9px 11px 8px;
+  width: 220px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface-raised);
@@ -1015,34 +1015,12 @@ select {
   color: var(--success);
 }
 
-.node-type-name {
-  font-family: var(--mono);
-  font-size: 10px;
-  color: var(--on-surface-faint);
-  letter-spacing: 0.01em;
-}
-
 .node-badges {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   margin-left: auto;
   color: var(--on-surface-faint);
-}
-
-.question-glyph {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--danger);
-  color: var(--on-primary);
-  font-family: var(--mono);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
 }
 
 .node-badges svg {
@@ -1076,6 +1054,26 @@ select {
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+
+.node-snippet {
+  margin-top: 4px;
+  color: var(--on-surface-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.node-card.is-center {
+  border-color: var(--border-strong);
+}
+
+.node-card.is-center .node-title {
+  font-size: 14px;
 }
 
 .node-card-bottom {
