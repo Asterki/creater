@@ -158,4 +158,11 @@ def build_mcp(store: Store) -> FastMCP:
         """Compile a committed map's brief into packages/<map-id>.md."""
         return result(lambda: store.compile_package(map_id))
 
+    @server.tool()
+    def synthesize_map(
+        map_id: str, node_ids: list[str] | None = None, style: str = "brief"
+    ) -> str:
+        """Synthesize selected map nodes into deterministic markdown."""
+        return result(lambda: store.synthesize_map(map_id, node_ids, style))
+
     return server

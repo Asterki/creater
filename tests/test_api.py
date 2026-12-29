@@ -303,6 +303,42 @@ def test_questions_and_decisions_queries(tmp_path, monkeypatch):
     store.git.flush()
 
 
+def test_synthesis_api_returns_markdown(tmp_path):
+    data = tmp_path / "synthesis-api"
+    app = create_app(Settings(data=data, port=8000, mcp_token=None), store=Store(data))
+    with TestClient(app) as client:
+        created = client.post("/api/maps", json={"title": "API Synthesis", "seed": "seed"}).json()
+        map_id = created["id"]
+        center = client.post(
+            f"/api/maps/{map_id}/nodes",
+            json={"type": "idea", "title": "Center", "parent": None},
+        ).json()
+        decision = client.post(
+            f"/api/maps/{map_id}/nodes",
+            json={"type": "decision", "title": "Pick API", "body": "Return markdown.", "parent": center["id"]},
+        ).json()
+
+        response = client.post(
+            f"/api/maps/{map_id}/synthesis",
+            json={"node_ids": [center["id"], decision["id"]], "style": "decision-memo"},
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert set(payload) == {"markdown"}
+        assert payload["markdown"].startswith("# API Synthesis — Decision memo\n")
+        assert decision["id"] in payload["markdown"]
+
+        default_response = client.post(f"/api/maps/{map_id}/synthesis", json={})
+        assert default_response.status_code == 200
+        assert "Brief" in default_response.json()["markdown"]
+
+        bad_style = client.post(f"/api/maps/{map_id}/synthesis", json={"style": "nope"})
+        assert bad_style.status_code == 400
+        bad_ids = client.post(f"/api/maps/{map_id}/synthesis", json={"node_ids": []})
+        assert bad_ids.status_code == 400
+        assert "error" in bad_ids.json()
+
+
 def test_link_supports_richer_relations(tmp_path):
     data = tmp_path / "richer-links"
     app = create_app(Settings(data=data, port=8000, mcp_token=None), store=Store(data))

@@ -19,6 +19,13 @@ from .git_layer import GitLayer
 MAP_STATUSES = {"shaping", "parked", "committed", "archived"}
 NODE_TYPES = {"idea", "concept", "question", "decision", "evidence", "branch", "brief", "project"}
 NODE_STATUSES = {"active", "answered", "parked", "rejected", "committed"}
+SYNTHESIS_STYLES = {"brief", "outline", "decision-memo", "research-summary"}
+_SYNTHESIS_LABELS = {
+    "brief": "Brief",
+    "outline": "Outline",
+    "decision-memo": "Decision memo",
+    "research-summary": "Research summary",
+}
 LINK_RELS = {
     "leads-to",
     "depends-on",
@@ -272,6 +279,164 @@ def _package_link_lines(nodes: list[dict[str, Any]]) -> list[str]:
                 f"- {source_title} ({node['id']}) —{edge['rel']}→ {target_title} ({edge['to']})"
             )
     return lines
+
+
+def _synthesis_inline(value: Any) -> str:
+    return " ".join(str(value).split())
+
+
+def _neutralize_headings(text: str) -> str:
+    lines = []
+    for line in str(text).splitlines():
+        match = re.match(r"^(\s*)(#{1,6})(?=\s|$)", line)
+        if match:
+            line = f"{match.group(1)}\\{match.group(2)}{line[match.end():]}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def _synthesis_source_lines(nodes: list[dict[str, Any]]) -> list[str]:
+    return [
+        f"- `{node['id']}` — {_synthesis_inline(node['title'])}"
+        for node in nodes
+    ]
+
+
+def _synthesis_node_line(node: dict[str, Any]) -> str:
+    snippet = _inline_summary(str(node.get("body", ""))) or "No detail recorded."
+    status = f" [{node['status']}]" if node["status"] != "active" else ""
+    return f"- **{_synthesis_inline(node['title'])}** (`{node['id']}`){status} — {snippet}"
+
+
+def _synthesis_bullets(nodes: list[dict[str, Any]]) -> str:
+    return "\n".join(_synthesis_node_line(node) for node in nodes) or "_None._"
+
+
+def _synthesis_document(metadata: dict[str, Any], style: str, sections: list[tuple[str, str]]) -> str:
+    heading = f"# {_synthesis_inline(metadata['title'])} — {_SYNTHESIS_LABELS[style]}"
+    parts = [heading]
+    for title, content in sections:
+        parts.append(f"## {title}\n{content}")
+    return "\n\n".join(parts) + "\n"
+
+
+def _synthesis_sources_section(nodes: list[dict[str, Any]]) -> tuple[str, str]:
+    return "Sources", "\n".join(_synthesis_source_lines(nodes))
+
+
+def _render_synthesis_brief(
+    metadata: dict[str, Any], map_body: str, nodes: list[dict[str, Any]]
+) -> str:
+    context = [node for node in nodes if node["type"] not in {"question", "decision", "evidence"}]
+    questions = [node for node in nodes if node["type"] == "question"]
+    decisions = [node for node in nodes if node["type"] == "decision"]
+    evidence = [node for node in nodes if node["type"] == "evidence"]
+    return _synthesis_document(
+        metadata,
+        "brief",
+        [
+            ("Summary", _synthesis_bullets(context)),
+            ("Open questions", _synthesis_bullets(questions)),
+            ("Decisions", _synthesis_bullets(decisions)),
+            ("Evidence", _synthesis_bullets(evidence)),
+            _synthesis_sources_section(nodes),
+        ],
+    )
+
+
+def _render_synthesis_outline(
+    metadata: dict[str, Any], map_body: str, nodes: list[dict[str, Any]]
+) -> str:
+    by_id = {node["id"]: node for node in nodes}
+    roots: list[dict[str, Any]] = []
+    children: dict[str, list[dict[str, Any]]] = {}
+    for node in nodes:
+        parent = node.get("parent")
+        if parent in by_id:
+            children.setdefault(parent, []).append(node)
+        else:
+            roots.append(node)
+    lines: list[str] = []
+
+    def walk(node: dict[str, Any], depth: int) -> None:
+        status = f" [{node['status']}]" if node["status"] != "active" else ""
+        title = _synthesis_inline(node["title"])
+        lines.append(f"{'  ' * depth}- {title} ({node['id']}){status}")
+        for child in children.get(node["id"], []):
+            walk(child, depth + 1)
+
+    for root in roots:
+        walk(root, 0)
+    return _synthesis_document(
+        metadata,
+        "outline",
+        [
+            ("Outline", "\n".join(lines)),
+            _synthesis_sources_section(nodes),
+        ],
+    )
+
+
+def _render_synthesis_decision_memo(
+    metadata: dict[str, Any], map_body: str, nodes: list[dict[str, Any]]
+) -> str:
+    seed = map_body.partition("## Seed\n\n")[2]
+    if seed.endswith("\n"):
+        seed = seed[:-1]
+    situation_parts = []
+    seed_text = seed.strip()
+    if seed_text:
+        situation_parts.append(_neutralize_headings(seed_text))
+    context = [node for node in nodes if node["type"] not in {"question", "decision", "evidence"}]
+    if context:
+        situation_parts.append(_synthesis_bullets(context))
+    situation = "\n\n".join(situation_parts) or "_No situation recorded._"
+    decisions = [node for node in nodes if node["type"] == "decision"]
+    evidence = [node for node in nodes if node["type"] == "evidence"]
+    questions = [node for node in nodes if node["type"] == "question"]
+    return _synthesis_document(
+        metadata,
+        "decision-memo",
+        [
+            ("Situation", situation),
+            ("Decisions", _synthesis_bullets(decisions)),
+            ("Evidence", _synthesis_bullets(evidence)),
+            ("Open questions", _synthesis_bullets(questions)),
+            _synthesis_sources_section(nodes),
+        ],
+    )
+
+
+def _render_synthesis_research_summary(
+    metadata: dict[str, Any], map_body: str, nodes: list[dict[str, Any]]
+) -> str:
+    findings = [node for node in nodes if node["type"] not in {"question", "decision"}]
+    questions = [node for node in nodes if node["type"] == "question"]
+    unresolved = [
+        node for node in questions if node["status"] in {"active", "parked"}
+    ]
+    next_steps = [
+        f"- Resolve: **{_synthesis_inline(node['title'])}** (`{node['id']}`)"
+        for node in unresolved
+    ]
+    return _synthesis_document(
+        metadata,
+        "research-summary",
+        [
+            ("Findings and evidence", _synthesis_bullets(findings)),
+            ("Open questions", _synthesis_bullets(questions)),
+            ("Next steps", "\n".join(next_steps) or "_None._"),
+            _synthesis_sources_section(nodes),
+        ],
+    )
+
+
+_SYNTHESIS_RENDERERS = {
+    "brief": _render_synthesis_brief,
+    "outline": _render_synthesis_outline,
+    "decision-memo": _render_synthesis_decision_memo,
+    "research-summary": _render_synthesis_research_summary,
+}
 
 
 class Store:
@@ -954,6 +1119,35 @@ class Store:
             _atomic_write(path, text)
             self._record("package", map_id)
             return {"path": str(path), "text": text}
+
+    def synthesize_map(
+        self, map_id: str, node_ids: list[str] | None = None, style: str = "brief"
+    ) -> str:
+        if not isinstance(style, str) or style not in SYNTHESIS_STYLES:
+            raise StoreError(f"invalid synthesis style: {style}")
+        if node_ids is not None and (
+            not isinstance(node_ids, list) or any(not isinstance(item, str) for item in node_ids)
+        ):
+            raise StoreError("node_ids must be a list of node ids")
+        with self._lock:
+            metadata, map_body = self._read_map(map_id)
+            nodes = self._read_nodes(map_id)
+            self._validate_graph(map_id, nodes)
+            by_id = {node["id"]: node for node in nodes}
+            if node_ids is None:
+                selected = [node for node in nodes if node["status"] != "rejected"]
+            else:
+                for node_id in dict.fromkeys(node_ids):
+                    node = by_id.get(node_id)
+                    if node is None:
+                        raise StoreError(f"node does not belong to map {map_id}: {node_id}")
+                    if node["status"] == "rejected":
+                        raise StoreError(f"rejected node cannot be synthesized: {node_id}")
+                requested = set(node_ids)
+                selected = [node for node in nodes if node["id"] in requested]
+            if not selected:
+                raise StoreError("select at least one node to synthesize")
+            return _SYNTHESIS_RENDERERS[style](metadata, map_body, selected)
 
     def get_subtree(self, node_id: str, depth: int | None = None) -> dict[str, Any]:
         with self._lock:

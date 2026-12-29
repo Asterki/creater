@@ -303,6 +303,14 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
     async def package_map(map_id: str):
         return store.compile_package(map_id)
 
+    @app.post("/api/maps/{map_id}/synthesis")
+    async def synthesize_map(map_id: str, payload: dict[str, Any]):
+        return {
+            "markdown": store.synthesize_map(
+                map_id, payload.get("node_ids"), payload.get("style", "brief")
+            )
+        }
+
     app.mount("/mcp", mcp.streamable_http_app())
     if (FRONTEND_DIST / "assets").is_dir():
         app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
