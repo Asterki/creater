@@ -8,17 +8,21 @@ import {
   X,
 } from "lucide-react";
 import { api, errorMessage } from "../api";
+import type { Theme } from "../theme";
 import { MAP_STATUSES, type MapRecord, type MapStatus, type NodeRecord } from "../types";
 import { ConfirmDialog } from "./Dialog";
 import { GraphCanvas } from "./GraphCanvas";
 import { PackageDialog } from "./PackageDialog";
 import { SidePanel } from "./SidePanel";
+import { ThemeToggle } from "./ThemeToggle";
 
 interface ProjectModeProps {
   mapId: string;
   showSeedBanner: boolean;
   eventTick: number;
   onExit: () => void;
+  theme: Theme;
+  onToggleTheme: () => void;
 }
 
 interface ToastState {
@@ -26,7 +30,14 @@ interface ToastState {
   kind: "info" | "error" | "success";
 }
 
-export function ProjectMode({ mapId, showSeedBanner, eventTick, onExit }: ProjectModeProps) {
+export function ProjectMode({
+  mapId,
+  showSeedBanner,
+  eventTick,
+  onExit,
+  theme,
+  onToggleTheme,
+}: ProjectModeProps) {
   const [mapData, setMapData] = useState<MapRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -213,12 +224,13 @@ export function ProjectMode({ mapId, showSeedBanner, eventTick, onExit }: Projec
             {packaging ? <LoaderCircle size={15} className="spin" /> : <Package size={15} />}
             <span>Package</span>
           </button>
+          <ThemeToggle theme={theme} onToggleTheme={onToggleTheme} />
         </div>
       </header>
 
       {bannerVisible && (
         <div className="seed-banner" role="status">
-          <span>Seed saved — ask the creater agent to shape it</span>
+          <span>Seed saved. Ask the creater agent to shape it.</span>
           <button
             className="icon-button small banner-close"
             onClick={() => setBannerVisible(false)}
@@ -263,12 +275,8 @@ export function ProjectMode({ mapId, showSeedBanner, eventTick, onExit }: Projec
             {mapData.nodes.length === 0 && (
               <div className="empty-map">
                 <div className="empty-map-card">
-                  <span className="section-index">Seed saved</span>
-                  <h2>This map is waiting to be shaped.</h2>
-                  <p>
-                    Ask the creater agent in Hermes to split the seed into concept nodes. They will
-                    appear here live as the agent writes them.
-                  </p>
+                  <h2>Waiting for nodes</h2>
+                  <p>Ask the creater agent in Hermes to shape this seed.</p>
                   <blockquote className="seed-quote">{mapData.seed || "No seed text was saved."}</blockquote>
                 </div>
               </div>

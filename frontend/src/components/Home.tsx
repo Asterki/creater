@@ -2,14 +2,18 @@ import { FormEvent, useEffect, useState } from "react";
 import { ArrowRight, LoaderCircle, Plus } from "lucide-react";
 import { api, errorMessage } from "../api";
 import { deriveTitle, formatDate } from "../lib/format";
+import type { Theme } from "../theme";
 import type { MapSummary } from "../types";
+import { ThemeToggle } from "./ThemeToggle";
 
 interface HomeProps {
   eventTick: number;
   onOpenMap: (mapId: string, banner: boolean) => void;
+  theme: Theme;
+  onToggleTheme: () => void;
 }
 
-export function Home({ eventTick, onOpenMap }: HomeProps) {
+export function Home({ eventTick, onOpenMap, theme, onToggleTheme }: HomeProps) {
   const [maps, setMaps] = useState<MapSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -63,74 +67,64 @@ export function Home({ eventTick, onOpenMap }: HomeProps) {
 
   return (
     <div className="home-shell">
-      <header className="home-masthead">
-        <div className="brand-mark" aria-hidden="true">
-          <span className="brand-mark-dot" />
-          <span className="brand-mark-line" />
+      <header className="home-topbar">
+        <div className="home-brand">
+          <div className="brand-mark" aria-hidden="true">
+            <span className="brand-mark-dot" />
+            <span className="brand-mark-line" />
+          </div>
+          <h1 className="home-brand-name">Creater</h1>
         </div>
-        <div>
-          <h1 className="home-title">Creater</h1>
-          <p className="home-tagline">
-            Shape a rough idea into a committed shape. Paste a seed, let the creater agent outline it
-            over MCP, then red-pen the drafts here.
-          </p>
-        </div>
+        <ThemeToggle theme={theme} onToggleTheme={onToggleTheme} />
       </header>
 
-      <main className="home-grid">
-        <section className="new-idea-panel" aria-labelledby="new-idea-heading">
-          <div className="section-heading">
-            <span className="section-index">New idea</span>
-            <h2 id="new-idea-heading">Start from a paragraph</h2>
-          </div>
-          <form onSubmit={handleSubmit} className="new-idea-form">
-            <label className="field">
-              <span className="field-label">Working title</span>
-              <input
-                type="text"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="Optional — we can name it from the seed"
-                maxLength={120}
-              />
-            </label>
-            <label className="field">
-              <span className="field-label">Seed paragraph</span>
-              <textarea
-                value={seed}
-                onChange={(event) => setSeed(event.target.value)}
-                placeholder="Paste the raw idea here. Don't polish it yet."
-                rows={9}
-              />
-            </label>
-            {createError && (
-              <p className="inline-error" role="alert">
-                {createError}
-              </p>
-            )}
-            <button type="submit" className="button primary new-idea-submit" disabled={creating}>
-              {creating ? <LoaderCircle size={16} className="spin" /> : <Plus size={16} />}
-              {creating ? "Saving seed…" : "Create map"}
-            </button>
-            <p className="form-hint">
-              The app never calls an AI. Once the map is open, ask the creater agent in Hermes to shape
-              the seed into nodes.
-            </p>
-          </form>
-        </section>
-
-        <section className="maps-panel" aria-labelledby="maps-heading">
-          <div className="section-heading maps-heading-row">
-            <div>
-              <span className="section-index">Maps</span>
-              <h2 id="maps-heading">On the desk</h2>
+      <div className="home-workspace">
+        <main className="home-grid">
+          <section className="new-idea-panel" aria-labelledby="new-idea-heading">
+            <div className="section-heading">
+              <h2 id="new-idea-heading">New idea</h2>
             </div>
-            {!loading && maps.length > 0 && (
-              <span className="maps-count">
-                {maps.length} {maps.length === 1 ? "map" : "maps"}
-              </span>
-            )}
-          </div>
+            <form onSubmit={handleSubmit} className="new-idea-form">
+              <label className="field">
+                <span className="field-label">Working title</span>
+                <input
+                  type="text"
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  placeholder="Optional"
+                  maxLength={120}
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">Seed paragraph</span>
+                <textarea
+                  value={seed}
+                  onChange={(event) => setSeed(event.target.value)}
+                  placeholder="Paste the raw idea here."
+                  rows={9}
+                />
+              </label>
+              {createError && (
+                <p className="inline-error" role="alert">
+                  {createError}
+                </p>
+              )}
+              <button type="submit" className="button primary new-idea-submit" disabled={creating}>
+                {creating ? <LoaderCircle size={16} className="spin" /> : <Plus size={16} />}
+                {creating ? "Saving…" : "Create map"}
+              </button>
+            </form>
+          </section>
+
+          <section className="maps-panel" aria-labelledby="maps-heading">
+            <div className="section-heading maps-heading-row">
+              <h2 id="maps-heading">Maps</h2>
+              {!loading && maps.length > 0 && (
+                <span className="maps-count">
+                  {maps.length} {maps.length === 1 ? "map" : "maps"}
+                </span>
+              )}
+            </div>
 
           {loading && (
             <div className="maps-loading">
@@ -145,7 +139,7 @@ export function Home({ eventTick, onOpenMap }: HomeProps) {
           {!loading && !loadError && sortedMaps.length === 0 && (
             <div className="maps-empty">
               <p className="maps-empty-title">No maps yet.</p>
-              <p>Paste a seed paragraph to start shaping your first idea.</p>
+              <p>Paste an idea to start your first map.</p>
             </div>
           )}
           {!loading && sortedMaps.length > 0 && (
@@ -170,8 +164,9 @@ export function Home({ eventTick, onOpenMap }: HomeProps) {
               ))}
             </ul>
           )}
-        </section>
-      </main>
+          </section>
+        </main>
+      </div>
     </div>
   );
 }

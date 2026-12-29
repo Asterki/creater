@@ -397,7 +397,7 @@ export function GraphCanvas({ nodes, selectedId, graveyard, onSelect, onError }:
               markerHeight="6"
               orient="auto-start-reverse"
             >
-              <path d="M 0 1 L 9 5 L 0 9 z" fill="#b0553c" />
+              <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--accent)" />
             </marker>
           </defs>
 

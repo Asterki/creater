@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Home } from "./components/Home";
 import { ProjectMode } from "./components/ProjectMode";
+import { applyTheme, getInitialTheme, type Theme } from "./theme";
 
 interface ActiveProject {
   mapId: string;
@@ -10,6 +11,11 @@ interface ActiveProject {
 export default function App() {
   const [active, setActive] = useState<ActiveProject | null>(null);
   const [eventTick, setEventTick] = useState(0);
+  const [theme, setTheme] = useState<Theme>(getInitialTheme);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
 
   useEffect(() => {
     const source = new EventSource("/api/events");
@@ -32,6 +38,10 @@ export default function App() {
     setActive(null);
   }, []);
 
+  const toggleTheme = useCallback(() => {
+    setTheme((current) => (current === "dark" ? "light" : "dark"));
+  }, []);
+
   if (active) {
     return (
       <ProjectMode
@@ -40,9 +50,18 @@ export default function App() {
         showSeedBanner={active.banner}
         eventTick={eventTick}
         onExit={exitMap}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
     );
   }
 
-  return <Home eventTick={eventTick} onOpenMap={openMap} />;
+  return (
+    <Home
+      eventTick={eventTick}
+      onOpenMap={openMap}
+      theme={theme}
+      onToggleTheme={toggleTheme}
+    />
+  );
 }

@@ -13,42 +13,42 @@ interface MarkdownEditorProps {
 const editorTheme = EditorView.theme({
   "&": {
     fontSize: "13px",
-    color: "var(--ink)",
-    backgroundColor: "var(--paper-raised)",
+    color: "var(--on-surface)",
+    backgroundColor: "var(--surface-raised)",
     height: "100%",
   },
   ".cm-content": {
-    fontFamily: "var(--font-mono)",
+    fontFamily: "var(--mono)",
     lineHeight: "1.65",
     padding: "12px 0",
-    caretColor: "var(--pen)",
+    caretColor: "var(--accent)",
   },
   ".cm-scroller": {
     overflow: "auto",
-    fontFamily: "var(--font-mono)",
+    fontFamily: "var(--mono)",
   },
   "&.cm-focused": {
     outline: "none",
   },
   ".cm-gutters": {
-    backgroundColor: "var(--paper)",
-    color: "var(--ink-3)",
+    backgroundColor: "var(--canvas-subtle)",
+    color: "var(--on-surface-faint)",
     border: "none",
-    borderRight: "1px solid var(--line)",
-    fontFamily: "var(--font-mono)",
+    borderRight: "1px solid var(--border-subtle)",
+    fontFamily: "var(--mono)",
     fontSize: "11px",
   },
   ".cm-activeLine": {
-    backgroundColor: "rgba(47, 107, 84, 0.06)",
+    backgroundColor: "rgba(9, 105, 218, 0.06)",
   },
   ".cm-activeLineGutter": {
-    backgroundColor: "rgba(47, 107, 84, 0.08)",
+    backgroundColor: "rgba(9, 105, 218, 0.08)",
   },
   ".cm-selectionBackground, ::selection": {
-    backgroundColor: "rgba(47, 107, 84, 0.18) !important",
+    backgroundColor: "rgba(9, 105, 218, 0.18) !important",
   },
   ".cm-cursor": {
-    borderLeftColor: "var(--pen)",
+    borderLeftColor: "var(--accent)",
   },
 });
 

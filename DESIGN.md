@@ -1,0 +1,144 @@
+# Creater — Design System
+
+Creater shares the GitHub Primer visual language of Tasker, Budget and Trainer in
+the Armory: dense, functional layouts built from 1px borders and subtle surface
+contrast rather than shadows or decoration. The app ships light and dark themes,
+driven by the custom properties in `frontend/src/styles.css`. Dark is the
+default reference theme; the choice persists in `localStorage` under
+`creater.theme`.
+
+## Tokens
+
+### Colour
+
+| Role | Light | Dark | Use |
+| --- | --- | --- | --- |
+| Canvas | `#ffffff` | `#0d1117` | Page background, panels, dialogs |
+| Subtle surface | `#f6f8fa` | `#161b22` | Top bars, canvas grid, empty states, code |
+| Raised surface | `#ffffff` | `#161b22` | Cards, node cards, dialogs, inputs |
+| Surface variant | `#eaeef2` | `#21262d` | Hover and pressed neutral fills |
+| Primary text | `#24292f` | `#c9d1d9` | Headings, body copy, icons |
+| Muted text | `#57606a` | `#8b949e` | Secondary copy and labels |
+| Faint text | `#6e7781` | `#8b949e` | Metadata, hints, placeholders |
+| Border | `#d0d7de` | `#30363d` | Dividers, cards, inputs, outlines |
+| Subtle border | `#eaeef2` | `#21262d` | Inner separators and quiet rows |
+| Strong border | `#afb8c1` | `#484f58` | Hover outlines and graph edges |
+| Primary | `#1f883d` | `#1f883d` | Filled primary actions and success |
+| Primary hover | `#1a7f37` | `#238636` | Primary hover |
+| Accent | `#0969da` | `#58a6ff` | Links, focus, selection, cross-links |
+| Danger | `#cf222e` | `#f85149` | Destructive actions, rejection, errors |
+| Warning | `#9a6700` | `#d29922` | Drafts, parked maps, caution badges |
+| Purple | `#8250df` | `#bc8cff` | Evidence node type |
+
+Soft counterparts (`--primary-soft`, `--accent-soft`, `--danger-soft`,
+`--warning-soft`, `--purple-soft`) are the only fills used for badges, banners
+and inline states. Pair each soft fill with its matching `--*-border` token and
+a readable semantic text colour. Status is always shown with text as well as
+colour.
+
+Node types use the semantic accents: idea/brief/project green, question red,
+decision blue, evidence purple and branch amber. Map and node statuses use the
+same scale: active/shaping green, parked/draft amber, committed blue,
+rejected/archived red, answered solid green.
+
+Theme-specific tokens cover focus rings, dot-grid colour, tooltips, toasts,
+shadows and the dialog scrim so every rule resolves correctly in both themes.
+
+### Typography
+
+- Sans: `Mona Sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif`
+- Mono: `SF Mono, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace`
+- Body: `14px`, line-height `1.5`.
+- Brand title: `16px`, weight `600`; view/panel titles: `18–20px`, weight `600`.
+- Section headings: `18px`, weight `600`.
+- Node card titles: `13.5px`, weight `600`, clamped to two lines.
+- Use the mono stack only for identifiers, counts, status metadata, edge labels
+  and code.
+
+### Shape and spacing
+
+- 4px density grid: `4 / 8 / 16 / 24px` steps.
+- Radii: `4px` small, `6px` medium/large; never above `6px` on cards, inputs,
+  buttons or dialogs. Only status pills, count badges, the canvas hint and the
+  circular question glyph are fully rounded.
+- Elevation comes from 1px borders and surface contrast. Cards, panels and node
+  cards carry no outer shadow; only dialogs, toasts and tooltips use
+  `--shadow-md`.
+- Focus uses a visible accent ring (`--focus`) with a soft halo (`--focus-ring`)
+  in both themes.
+
+## Theme behaviour
+
+- `document.documentElement.dataset.theme` is exactly `light` or `dark`;
+  `index.html` starts with `dark` so there is no light flash on first paint.
+- Both Home and project top bars carry the same icon button: a sun in dark mode
+  (switch to light) and a moon in light mode (switch to dark). The accessible
+  label names the action.
+- The chosen theme is stored in `localStorage` (`creater.theme`); when storage is
+  unavailable the app still switches for the current session.
+- Every colour rule uses the tokens above — no hardcoded light-only surfaces or
+  shadows.
+
+## Layout
+
+- **Home:** 52px sticky top bar with the node mark, "Creater" wordmark and theme
+  toggle on the subtle surface. The workspace below is a two-column grid: a
+  sticky "New idea" panel on the left and the maps list on the right, capped at
+  1180px. Mobile (<= 920px) stacks the columns.
+- **Project mode:** 52px top bar (back, map title, status select, Graveyard,
+  Package, theme toggle); full-bleed graph canvas below; 420px right side panel
+  for node details; dialogs overlay the canvas.
+- **Mobile project mode (<= 720px):** top bar wraps the map title under the
+  controls; button labels collapse to icons; the side panel fills the viewport.
+- The canvas uses a themed dot grid as spatial reference. Parent edges are solid
+  neutral lines; cross-links are curved accent dashed edges with a labelled chip.
+
+## Components
+
+- **Buttons:** compact (`32px`), radius `6px`; primary actions are filled green,
+  secondary actions use the raised surface with a border, destructive actions
+  fill red only when confirmed. One primary action per region.
+- **Theme toggle:** 32px bordered icon button, same height and radius as other
+  top-bar controls.
+- **Inputs and selects:** 1px border, raised fill, accent focus ring; labels
+  above the field. Mono only for identifiers and inline code.
+- **Cards and panels:** raised surface, 1px default border, 6px radius, no outer
+  shadow.
+- **Map list:** separator rows, not detached cards. Each row shows title, node
+  count and updated date, a status pill and a right arrow.
+- **Node cards:** raised 188px cards on the graph. Selected nodes use an accent
+  ring; drafts use a dashed amber border; rejected nodes are muted, dashed red
+  and reveal their reason on hover or focus; answered nodes get a green left
+  edge.
+- **Badges and pills:** compact, sentence case, soft semantic fill and border;
+  mono for counts and identifiers.
+- **Dialogs:** compact centred modal over the themed scrim with a header,
+  message and right-aligned actions. The package dialog shows output on the
+  subtle surface with Copy.
+- **Markdown:** sans headings, mono inline code and fenced blocks on the subtle
+  surface; links use the accent.
+- **Empty states:** a dashed neutral container with one line of direction.
+
+## Writing and usability
+
+- Keep copy short and active. Labels name what the control does: "Create map",
+  "Save changes", "Package".
+- Let placeholders and layout carry the instructions; avoid explanatory
+  paragraphs in the main flow. No feature tour or onboarding text.
+- Empty states point to the one next action in a single sentence.
+- Prefer direct manipulation: click a map row to open it, click a node to edit
+  it, use the top-bar theme button anywhere.
+- Errors state what failed and how to fix it; destructive actions require
+  explicit confirmation and use the danger style only at that point.
+
+## Anti-patterns
+
+- No serif or editorial display typography.
+- No warm paper, green-tinted or decorative gradient page backgrounds.
+- No soft or coloured shadows on cards, panels, buttons or node cards.
+- No dark top bar or glassmorphism on the light theme; top bars use the subtle
+  surface in both themes.
+- No corner radii above `6px` except pills, badges and the question glyph.
+- No hardcoded colours that break in either theme.
+- No status conveyed by colour alone.
+- No instructional walls of text or feature-tour copy.
