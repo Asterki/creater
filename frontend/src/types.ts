@@ -35,6 +35,7 @@ export interface NodeSummary {
   type: NodeType;
   status: NodeStatus;
   title: string;
+  snippet: string;
   parent: string | null;
   edges: Edge[];
   draft: boolean;

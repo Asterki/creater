@@ -78,3 +78,14 @@ def test_delete_childless_node_cleans_incoming_edges(store, make_map):
     store.link_nodes(source["id"], target["id"], "supports")
     store.delete_node(target["id"])
     assert store.get_node(source["id"])["edges"] == []
+
+
+def test_map_node_summaries_include_plain_snippet(store, make_map):
+    map_record, center = make_map("Snippets")
+    store.update_node(center["id"], {"body": "# Heading\n\n  First   real line\n\nsecond line"})
+    long_node = store.add_node(map_record["id"], "concept", "Long", "x" * 200, center["id"])
+    heading_node = store.add_node(map_record["id"], "concept", "Heading", "# Only heading", center["id"])
+    summaries = {node["id"]: node for node in store.get_map(map_record["id"])["nodes"]}
+    assert summaries[center["id"]]["snippet"] == "First real line"
+    assert len(summaries[long_node["id"]]["snippet"]) == 160
+    assert summaries[heading_node["id"]]["snippet"] == "Only heading"

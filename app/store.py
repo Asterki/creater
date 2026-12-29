@@ -101,7 +101,7 @@ def _atomic_write(path: Path, contents: str) -> None:
 
 
 def _summary(node: dict[str, Any]) -> dict[str, Any]:
-    return {
+    summary = {
         key: node[key]
         for key in (
             "id",
@@ -117,6 +117,8 @@ def _summary(node: dict[str, Any]) -> dict[str, Any]:
             "rejected_reason",
         )
     }
+    summary["snippet"] = _inline_summary(str(node.get("body", "")))[:160]
+    return summary
 
 
 def _brief_section(body: str, names: set[str]) -> str:
