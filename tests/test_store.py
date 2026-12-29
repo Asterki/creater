@@ -375,6 +375,35 @@ def test_snapshot_invalid_ids_and_restore_validation(store, make_map):
     assert store.get_node(child["id"])["id"] == child["id"]
 
 
+def test_snapshot_rejects_unsafe_node_ids(store, make_map):
+    original, _ = make_map("Snapshot unsafe")
+    snapshot = store.create_snapshot(original["id"], "unsafe")
+    path = store.maps_dir / original["id"] / "snapshots" / f"{snapshot['id']}.json"
+    baseline = json.loads(path.read_text())
+
+    for bad_id in ("../../evil", [], "n-ABC123", "n-12345"):
+        payload = json.loads(json.dumps(baseline))
+        payload["nodes"][0]["id"] = bad_id
+        path.write_text(json.dumps(payload))
+        assert store.list_snapshots(original["id"]) == []
+        with pytest.raises(StoreError):
+            store.restore_snapshot(original["id"], snapshot["id"])
+        assert not (store.maps_dir / "evil.md").exists()
+        assert not (store.root / "evil.md").exists()
+        assert set(path.parent.glob("*.md")) == set()
+
+
+def test_snapshot_invalid_utf8_file_is_skipped_and_rejected(store, make_map):
+    original, _ = make_map("Snapshot encoding")
+    valid = store.create_snapshot(original["id"])
+    path = store.maps_dir / original["id"] / "snapshots" / "invalidutf8.json"
+    path.write_bytes(b"\xff\xfe\x00\x80")
+
+    assert store.list_snapshots(original["id"]) == [valid]
+    with pytest.raises(StoreError):
+        store.restore_snapshot(original["id"], "invalidutf8")
+
+
 def test_maps_with_snapshots_still_list_and_read_nodes(store, make_map):
     original, center = make_map("Snapshots visible")
     store.add_node(original["id"], "concept", "Child", parent=center["id"])

@@ -598,6 +598,9 @@ class Store:
         for node in nodes:
             if not isinstance(node, dict) or set(node) != node_keys:
                 raise invalid
+            node_id = node.get("id")
+            if not isinstance(node_id, str) or not re.fullmatch(r"n-[0-9a-z]{6}", node_id):
+                raise invalid
             if not isinstance(node.get("body"), str) or node.get("map") != map_id:
                 raise invalid
         try:
@@ -658,7 +661,7 @@ class Store:
                     snapshot, _, _, _ = self._validate_snapshot_payload(
                         map_id, snapshot_id, payload
                     )
-                except (OSError, json.JSONDecodeError, StoreError):
+                except (OSError, json.JSONDecodeError, UnicodeDecodeError, StoreError):
                     continue
                 snapshots.append(snapshot)
             snapshots.sort(key=lambda item: _snapshot_sort_key(item["id"]), reverse=True)
@@ -673,7 +676,7 @@ class Store:
                 raise NotFound(f"snapshot not found: {snapshot_id}")
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
                 raise StoreError(f"cannot read snapshot: {snapshot_id}") from exc
             _, metadata, seed, nodes = self._validate_snapshot_payload(
                 map_id, snapshot_id, payload
