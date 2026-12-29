@@ -44,6 +44,18 @@ describe("Home map creation", () => {
     vi.mocked(api.createMap).mockReset().mockResolvedValue(created);
   });
 
+  it("starts with the centered idea composer and an optional title disclosure", async () => {
+    renderHome();
+    await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
+
+    expect(
+      screen.getByRole("heading", { name: "What are we creating today?" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Working title")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /working title/i }));
+    expect(screen.getByLabelText("Working title")).toBeInTheDocument();
+  });
+
   it("accepts a title alone, a seed alone, and rejects both empty", async () => {
     const { onOpenMap } = renderHome();
     await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
@@ -53,6 +65,7 @@ describe("Home map creation", () => {
       "Add a title or an idea to start.",
     );
 
+    fireEvent.click(screen.getByRole("button", { name: /working title/i }));
     fireEvent.change(screen.getByLabelText("Working title"), {
       target: { value: "Quick idea" },
     });

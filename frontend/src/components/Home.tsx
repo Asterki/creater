@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { ArrowRight, LoaderCircle, Plus, Settings } from "lucide-react";
+import { ArrowRight, ChevronDown, LoaderCircle, Plus, Settings } from "lucide-react";
 import { api, errorMessage } from "../api";
 import { deriveTitle, formatDate } from "../lib/format";
 import type { Theme } from "../theme";
@@ -22,6 +22,7 @@ export function Home({ eventTick, onOpenMap, onOpenSettings, theme, onToggleThem
   const [seed, setSeed] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [titleOpen, setTitleOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,6 +59,7 @@ export function Home({ eventTick, onOpenMap, onOpenSettings, theme, onToggleThem
       const created = await api.createMap(resolvedTitle, seed.trim());
       setTitle("");
       setSeed("");
+      setTitleOpen(false);
       onOpenMap(created.id);
     } catch (error) {
       setCreateError(errorMessage(error));
@@ -85,53 +87,66 @@ export function Home({ eventTick, onOpenMap, onOpenSettings, theme, onToggleThem
         </div>
       </header>
 
-      <div className="home-workspace">
-        <main className="home-grid">
-          <section className="new-idea-panel" aria-labelledby="new-idea-heading">
-            <div className="section-heading">
-              <h2 id="new-idea-heading">New idea</h2>
+      <main className="home-workspace">
+        <section className="home-hero" aria-labelledby="new-idea-heading">
+          <h2 id="new-idea-heading" className="home-hero-title">
+            What are we creating today?
+          </h2>
+          <form onSubmit={handleSubmit} className="new-idea-form">
+            <div className="idea-composer">
+              <textarea
+                aria-label="Idea"
+                value={seed}
+                onChange={(event) => setSeed(event.target.value)}
+                placeholder="Describe an idea or paste a paragraph…"
+                rows={3}
+              />
+              <div className="idea-composer-bar">
+                <button
+                  type="button"
+                  className="title-disclosure"
+                  aria-expanded={titleOpen}
+                  onClick={() => setTitleOpen((open) => !open)}
+                >
+                  <ChevronDown size={14} aria-hidden="true" />
+                  <span>{title.trim() || "Working title"}</span>
+                  <span className="title-optional">Optional</span>
+                </button>
+                <button type="submit" className="button primary" disabled={creating}>
+                  {creating ? <LoaderCircle size={16} className="spin" /> : <Plus size={16} />}
+                  {creating ? "Saving…" : "Create map"}
+                </button>
+              </div>
             </div>
-            <form onSubmit={handleSubmit} className="new-idea-form">
-              <label className="field">
+            {titleOpen && (
+              <label className="field home-title-field">
                 <span className="field-label">Working title</span>
                 <input
                   type="text"
                   value={title}
                   onChange={(event) => setTitle(event.target.value)}
-                  placeholder="Optional"
+                  placeholder="Optional — leave blank to name it from the idea"
                   maxLength={120}
                 />
               </label>
-              <label className="field">
-                <span className="field-label">Idea</span>
-                <textarea
-                  value={seed}
-                  onChange={(event) => setSeed(event.target.value)}
-                  placeholder="Paste an idea or paragraph."
-                  rows={9}
-                />
-              </label>
-              {createError && (
-                <p className="inline-error" role="alert">
-                  {createError}
-                </p>
-              )}
-              <button type="submit" className="button primary new-idea-submit" disabled={creating}>
-                {creating ? <LoaderCircle size={16} className="spin" /> : <Plus size={16} />}
-                {creating ? "Saving…" : "Create map"}
-              </button>
-            </form>
-          </section>
+            )}
+            {createError && (
+              <p className="inline-error" role="alert">
+                {createError}
+              </p>
+            )}
+          </form>
+        </section>
 
-          <section className="maps-panel" aria-labelledby="maps-heading">
-            <div className="section-heading maps-heading-row">
-              <h2 id="maps-heading">Maps</h2>
-              {!loading && maps.length > 0 && (
-                <span className="maps-count">
-                  {maps.length} {maps.length === 1 ? "map" : "maps"}
-                </span>
-              )}
-            </div>
+        <section className="maps-panel" aria-labelledby="maps-heading">
+          <div className="section-heading maps-heading-row">
+            <h2 id="maps-heading">Maps</h2>
+            {!loading && maps.length > 0 && (
+              <span className="maps-count">
+                {maps.length} {maps.length === 1 ? "map" : "maps"}
+              </span>
+            )}
+          </div>
 
           {loading && (
             <div className="maps-loading">
@@ -146,7 +161,7 @@ export function Home({ eventTick, onOpenMap, onOpenSettings, theme, onToggleThem
           {!loading && !loadError && sortedMaps.length === 0 && (
             <div className="maps-empty">
               <p className="maps-empty-title">No maps yet.</p>
-              <p>Paste an idea to start your first map.</p>
+              <p>Start with an idea above.</p>
             </div>
           )}
           {!loading && sortedMaps.length > 0 && (
@@ -171,9 +186,8 @@ export function Home({ eventTick, onOpenMap, onOpenSettings, theme, onToggleThem
               ))}
             </ul>
           )}
-          </section>
-        </main>
-      </div>
+        </section>
+      </main>
     </div>
   );
 }
