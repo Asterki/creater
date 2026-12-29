@@ -72,6 +72,21 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
+function arrowEndpoint(from: Point, to: Point, target: NodeSummary): Point {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 0.5) return to;
+  const ux = dx / length;
+  const uy = dy / length;
+  const halfW = (isMainIdea(target) ? ROOT_NODE_WIDTH : NODE_WIDTH) / 2 + 6;
+  const halfH = (isMainIdea(target) ? ROOT_NODE_HEIGHT : NODE_HEIGHT) / 2 + 6;
+  const tx = Math.abs(ux) > 1e-6 ? halfW / Math.abs(ux) : Number.POSITIVE_INFINITY;
+  const ty = Math.abs(uy) > 1e-6 ? halfH / Math.abs(uy) : Number.POSITIVE_INFINITY;
+  const distance = Math.min(Math.min(tx, ty), length);
+  return { x: to.x - ux * distance, y: to.y - uy * distance };
+}
+
 function hashSign(value: string): number {
   let hash = 0;
   for (let index = 0; index < value.length; index += 1) {
@@ -662,20 +677,34 @@ export function GraphCanvas({
             >
               <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--accent)" />
             </marker>
+            <marker
+              id="parent-arrow"
+              viewBox="0 0 10 10"
+              refX="8.5"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--on-surface-muted)" />
+            </marker>
           </defs>
 
           {parentEdges.map((edge) => {
             const from = positions[edge.source];
             const to = positions[edge.target];
             if (!from || !to) return null;
+            const targetNode = nodeById.get(edge.target);
+            const end = targetNode ? arrowEndpoint(from, to, targetNode) : to;
             const dim = isDimmed(edge.source) && isDimmed(edge.target);
             return (
               <line
                 key={edge.id}
                 x1={from.x}
                 y1={from.y}
-                x2={to.x}
-                y2={to.y}
+                x2={end.x}
+                y2={end.y}
+                markerEnd="url(#parent-arrow)"
                 className={`edge-parent${dim ? " is-dimmed" : ""}`}
               />
             );

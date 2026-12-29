@@ -68,6 +68,20 @@ describe("GraphCanvas node cards", () => {
     expect(card).toHaveTextContent("rejected");
     expect(card.querySelector(".question-glyph")).not.toBeInTheDocument();
   });
+
+  it("draws parent edges with an arrowhead outside the child card", () => {
+    renderGraph([
+      node("n-root", { type: "idea", title: "Root idea", pos: [0, 0] }),
+      node("n-child", { title: "Child", parent: "n-root", pos: [300, 0] }),
+    ]);
+
+    const line = document.querySelector("line.edge-parent")!;
+    expect(document.querySelector("marker#parent-arrow")).toBeInTheDocument();
+    expect(line.getAttribute("marker-end")).toBe("url(#parent-arrow)");
+    const x2 = parseFloat(line.getAttribute("x2") ?? "0");
+    expect(x2).toBeLessThan(190);
+    expect(x2).toBeGreaterThan(150);
+  });
 });
 
 describe("GraphCanvas link mode", () => {

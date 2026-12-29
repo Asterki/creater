@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { ArrowRight, LoaderCircle, Plus } from "lucide-react";
+import { ArrowRight, LoaderCircle, Plus, Settings } from "lucide-react";
 import { api, errorMessage } from "../api";
 import { deriveTitle, formatDate } from "../lib/format";
 import type { Theme } from "../theme";
@@ -9,11 +9,12 @@ import { ThemeToggle } from "./ThemeToggle";
 interface HomeProps {
   eventTick: number;
   onOpenMap: (mapId: string) => void;
+  onOpenSettings: () => void;
   theme: Theme;
   onToggleTheme: () => void;
 }
 
-export function Home({ eventTick, onOpenMap, theme, onToggleTheme }: HomeProps) {
+export function Home({ eventTick, onOpenMap, onOpenSettings, theme, onToggleTheme }: HomeProps) {
   const [maps, setMaps] = useState<MapSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -75,7 +76,13 @@ export function Home({ eventTick, onOpenMap, theme, onToggleTheme }: HomeProps) 
           </div>
           <h1 className="home-brand-name">Creater</h1>
         </div>
-        <ThemeToggle theme={theme} onToggleTheme={onToggleTheme} />
+        <div className="home-topbar-actions">
+          <button type="button" className="button secondary small" onClick={onOpenSettings}>
+            <Settings size={15} />
+            Settings
+          </button>
+          <ThemeToggle theme={theme} onToggleTheme={onToggleTheme} />
+        </div>
       </header>
 
       <div className="home-workspace">

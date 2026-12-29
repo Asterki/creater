@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -22,6 +22,7 @@ from .hermes import (
     validate_options,
 )
 from .mcp_server import build_mcp
+from .preferences import Preferences, PreferencesError, export_archive, import_archive
 from .settings import Settings
 from .store import NotFound, Store, StoreError
 
@@ -51,8 +52,9 @@ class MCPBearerMiddleware(BaseHTTPMiddleware):
 
 def create_app(settings: Settings | None = None, *, store: Store | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
+    preferences = Preferences(settings.data, settings)
     events = EventHub()
-    store = store or Store(settings.data, event_callback=lambda name, data: events.publish(name, **data))
+    store = store or Store(preferences.data_path, event_callback=lambda name, data: events.publish(name, **data))
     if store.event_callback is None:
         store.event_callback = lambda name, data: events.publish(name, **data)
     mcp = build_mcp(store)
@@ -65,6 +67,7 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
 
     app = FastAPI(title="Creater", lifespan=lifespan)
     app.state.store = store
+    app.state.preferences = preferences
     app.state.events = events
     app.state.mcp = mcp
     app.add_middleware(MCPBearerMiddleware, token=settings.mcp_token)
@@ -142,10 +145,61 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
 
         return StreamingResponse(event_stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 
+    @app.get("/api/settings")
+    async def get_settings():
+        return preferences.public()
+
+    @app.patch("/api/settings")
+    async def patch_settings(payload: dict[str, Any]):
+        try:
+            result = preferences.apply_patch(payload, store)
+        except (PreferencesError, StoreError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        events.publish("settings_changed")
+        return result
+
+    @app.post("/api/settings/hermes/test")
+    async def test_hermes_settings(payload: dict[str, Any]):
+        try:
+            config = preferences.hermes_settings_for_test(payload)
+        except PreferencesError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        try:
+            return await hermes_options(config)
+        except HermesUnavailable as exc:
+            return {"available": False, "reason": str(exc)}
+        except HermesError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=exc.status_code)
+
+    @app.get("/api/settings/data/export")
+    async def export_settings_data():
+        payload = export_archive(store.root)
+        return Response(
+            content=payload,
+            media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="creater-data-export.zip"'},
+        )
+
+    @app.post("/api/settings/data/import")
+    async def import_settings_data(request: Request):
+        payload = await request.body()
+        destination = None
+        try:
+            destination = import_archive(payload, preferences.dir / "imports")
+            preferences.apply_patch({"data": {"path": str(destination)}}, store)
+        except (PreferencesError, StoreError) as exc:
+            if destination is not None:
+                import shutil
+
+                shutil.rmtree(destination, ignore_errors=True)
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        events.publish("settings_changed")
+        return preferences.public()
+
     @app.get("/api/hermes/options")
     async def hermes_options_route():
         try:
-            return await hermes_options(settings)
+            return await hermes_options(preferences.hermes_settings())
         except HermesUnavailable as exc:
             return {"available": False, "reason": str(exc)}
         except HermesError as exc:
@@ -165,7 +219,7 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
         except HermesError as exc:
             return JSONResponse({"error": str(exc)}, status_code=exc.status_code)
         try:
-            await ensure_session(settings, map_id, map_data["title"])
+            await ensure_session(preferences.hermes_settings(), map_id, map_data["title"])
         except HermesUnavailable as exc:
             return JSONResponse({"error": str(exc)}, status_code=503)
         except HermesError as exc:
@@ -173,7 +227,7 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
 
         async def event_stream():
             upstream = stream_chat(
-                settings,
+                preferences.hermes_settings(),
                 map_id,
                 message,
                 model=model,
@@ -200,7 +254,7 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
     async def hermes_messages_route(map_id: str):
         store.get_map(map_id)
         try:
-            rows = await hermes_messages(settings, map_id)
+            rows = await hermes_messages(preferences.hermes_settings(), map_id)
         except HermesUnavailable as exc:
             return JSONResponse({"error": str(exc)}, status_code=503)
         except HermesError as exc:
@@ -216,7 +270,7 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
             return JSONResponse({"error": "run_id and choice are required"}, status_code=400)
         try:
             await resolve_approval(
-                settings,
+                preferences.hermes_settings(),
                 run_id=run_id,
                 request_id=request_id if isinstance(request_id, str) else None,
                 choice=choice,

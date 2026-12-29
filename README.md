@@ -8,14 +8,19 @@ built-in LLM. The authoritative spec lives in [`docs/handoff/`](docs/handoff/) (
 
 ## Environment
 
-Copy `.env.example` to `.env` and adjust values. The app reads:
+Copy `.env.example` to `.env` and adjust values. These environment variables are bootstrap/deployment
+settings only; connection preferences and the active data folder are managed in the in-app Settings page:
 
-- `CREATER_DATA` — data root (default `./data`; inside Docker `/data`). Holds `maps/<map-id>/map.md`,
-  `maps/<map-id>/nodes/<n-xxxxxx>.md`, `packages/<map-id>.md`, and the data git repo.
+- `CREATER_DATA` — bootstrap data root (default `./data`; inside Docker `/data`). Holds
+  `maps/<map-id>/map.md`, `maps/<map-id>/nodes/<n-xxxxxx>.md`, `packages/<map-id>.md`, the data git
+  repo, and `.creater/preferences.json` (runtime settings, excluded from git). Used as the default
+  data folder and the place runtime preferences are stored.
 - `CREATER_PORT` — server port (default `8000`; container listens on `8000`).
 - `CREATER_MCP_TOKEN` — optional Bearer token required on `/mcp` when set; leave empty to disable auth.
 - `CREATER_HOST_PORT` — host port published by Docker Compose (default `8770` → container `8000`).
 - `CREATER_DATA_DIR` — host directory bind-mounted at `/data` by Docker Compose (default `./data`).
+- `CREATER_HERMES_URL`, `CREATER_HERMES_KEY`, `CREATER_HERMES_PROFILE` — optional initial defaults for
+  Hermes before settings are saved in the UI.
 
 Local runs read exported environment variables; Docker Compose reads `.env` automatically (`docker compose`
 always forces `CREATER_DATA=/data` and `CREATER_PORT=8000` inside the container).
@@ -41,12 +46,27 @@ Open `http://localhost:8000/`; health is `GET /healthz`; MCP is at `/mcp` (Beare
 `CREATER_MCP_TOKEN` is set). The built UI is required for `/`; rebuilding after frontend changes only needs
 `npm run build` in `frontend/`.
 
+## Settings
+
+Open **Settings** from the landing-page header. Changes apply immediately and
+persist across restarts; no app restart is needed.
+
+- **Hermes** — URL, profile, API key, Save, and Test connection. The key is
+  stored server-side in `<bootstrap data>/.creater/preferences.json` (mode 0600,
+  excluded from data git), never returned to the browser, and read on each
+  Hermes request.
+- **Appearance** — light/dark theme.
+- **Data** — shows the active and default data folder, switches to another
+  Creater data folder live, imports an exported zip as a new folder and
+  switches to it, and exports the active data folder as a zip. Imports/exports
+  exclude `.git` and `.creater` (so secrets are never exported).
+
 ## In-app Hermes (optional)
 
 Creater can show a Hermes dock that talks to a Hermes API server over HTTP.
 Hermes stays in its own container; the `hermes` binary is not installed in the
-Creater image. Configure Creater's server environment (never expose the key to
-the browser):
+Creater image. Configure it in **Settings → Hermes** (or set these environment
+variables as initial bootstrap defaults; saved settings take precedence):
 
 ```sh
 CREATER_HERMES_URL=http://hermes:8642   # reachable from the Creater container
@@ -71,9 +91,9 @@ Hermes side:
   point `CREATER_HERMES_URL` at that profile's own listener and leave the
   profile variable blank.
 
-If these variables are unset or Hermes is unreachable, the dock shows a
-one-line reason and the rest of Creater stays fully usable. Tool approvals are
-surfaced as `Approve once` / `Deny`; only those two choices are accepted.
+If Hermes is unconfigured or unreachable, the dock shows a one-line reason and
+the rest of Creater stays fully usable. Tool approvals are surfaced as
+`Approve once` / `Deny`; only those two choices are accepted.
 
 ## Tests and Make targets
 

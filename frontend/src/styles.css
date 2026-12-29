@@ -312,6 +312,8 @@ p {
 }
 
 input[type="text"],
+input[type="url"],
+input[type="password"],
 textarea,
 select {
   width: 100%;
@@ -324,6 +326,8 @@ select {
 }
 
 input[type="text"]:focus,
+input[type="url"]:focus,
+input[type="password"]:focus,
 textarea:focus,
 select:focus {
   outline: none;
@@ -507,6 +511,12 @@ select {
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.2;
+}
+
+.home-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .home-workspace {
@@ -2385,4 +2395,153 @@ select {
 .note-editor-error {
   font-size: 12px;
   color: var(--danger);
+}
+
+/* ---------- Settings ---------- */
+
+.settings-shell {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--canvas);
+}
+
+.settings-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 clamp(16px, 4vw, 32px);
+  background: var(--canvas-subtle);
+  border-bottom: 1px solid var(--border);
+  flex: 0 0 auto;
+}
+
+.settings-topbar > :first-child {
+  justify-self: start;
+}
+
+.settings-topbar > :last-child {
+  justify-self: end;
+}
+
+.settings-title {
+  font-family: var(--font);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.settings-workspace {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px clamp(16px, 4vw, 32px) 56px;
+}
+
+.settings-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.settings-section-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-section-heading h2 {
+  font-family: var(--font);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.settings-section-heading p,
+.settings-hint {
+  font-size: 13px;
+  color: var(--on-surface-muted);
+}
+
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.settings-status {
+  font-size: 13px;
+  color: var(--success);
+}
+
+.settings-error {
+  font-size: 13px;
+  color: var(--danger);
+}
+
+.settings-appearance {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--on-surface-muted);
+}
+
+.settings-data-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-data-path {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 9px 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--canvas-subtle);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--on-surface);
+}
+
+.settings-data-transfer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.settings-data-transfer .field {
+  flex: 1 1 260px;
+}
+
+.settings-data-transfer input[type="file"] {
+  font-size: 13px;
+  color: var(--on-surface-muted);
 }

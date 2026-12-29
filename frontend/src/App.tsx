@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Home } from "./components/Home";
+import { SettingsPage } from "./components/SettingsPage";
 import { ProjectMode } from "./components/ProjectMode";
 import { applyTheme, getInitialTheme, type Theme } from "./theme";
 
@@ -10,6 +11,7 @@ interface ActiveProject {
 export default function App() {
   const [active, setActive] = useState<ActiveProject | null>(null);
   const [eventTick, setEventTick] = useState(0);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
 
   useEffect(() => {
@@ -21,9 +23,11 @@ export default function App() {
     const bump = () => setEventTick((tick) => tick + 1);
     source.addEventListener("map_changed", bump);
     source.addEventListener("node_changed", bump);
+    source.addEventListener("settings_changed", bump);
     return () => {
       source.removeEventListener("map_changed", bump);
       source.removeEventListener("node_changed", bump);
+      source.removeEventListener("settings_changed", bump);
       source.close();
     };
   }, []);
@@ -54,10 +58,21 @@ export default function App() {
     );
   }
 
+  if (settingsOpen) {
+    return (
+      <SettingsPage
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onBack={() => setSettingsOpen(false)}
+      />
+    );
+  }
+
   return (
     <Home
       eventTick={eventTick}
       onOpenMap={openMap}
+      onOpenSettings={() => setSettingsOpen(true)}
       theme={theme}
       onToggleTheme={toggleTheme}
     />

@@ -1,4 +1,8 @@
+import type { HermesOptions } from "./hermes";
 import type {
+  AppSettings,
+  AppSettingsPatch,
+  HermesTestPayload,
   LinkRel,
   MapRecord,
   MapStatus,
@@ -88,6 +92,23 @@ export const api = {
     request<NodeSummary>("/api/links", {
       method: "DELETE",
       body: JSON.stringify({ from, to, rel }),
+    }),
+  getSettings: () => request<AppSettings>("/api/settings"),
+  patchSettings: (patch: AppSettingsPatch) =>
+    request<AppSettings>("/api/settings", {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  testHermesSettings: (payload: HermesTestPayload) =>
+    request<HermesOptions>("/api/settings/hermes/test", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  importSettingsData: (file: File) =>
+    request<AppSettings>("/api/settings/data/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/zip" },
+      body: file,
     }),
 };
 

@@ -25,15 +25,17 @@ const created: MapRecord = {
 
 function renderHome() {
   const onOpenMap = vi.fn();
+  const onOpenSettings = vi.fn();
   render(
     <Home
       eventTick={0}
       onOpenMap={onOpenMap}
+      onOpenSettings={onOpenSettings}
       theme="dark"
       onToggleTheme={vi.fn()}
     />,
   );
-  return { onOpenMap };
+  return { onOpenMap, onOpenSettings };
 }
 
 describe("Home map creation", () => {
@@ -66,5 +68,18 @@ describe("Home map creation", () => {
     await waitFor(() =>
       expect(api.createMap).toHaveBeenCalledWith("A rough thought", "A rough thought."),
     );
+  });
+});
+
+describe("Home settings", () => {
+  beforeEach(() => {
+    vi.mocked(api.listMaps).mockReset().mockResolvedValue([]);
+  });
+
+  it("opens settings from the landing header", async () => {
+    const { onOpenSettings } = renderHome();
+    await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: /settings/i }));
+    expect(onOpenSettings).toHaveBeenCalled();
   });
 });

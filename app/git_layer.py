@@ -36,6 +36,15 @@ class GitLayer:
         else:
             self._run("config", "user.name", AUTHOR_NAME)
             self._run("config", "user.email", AUTHOR_EMAIL)
+        self._exclude_internal()
+
+    def _exclude_internal(self) -> None:
+        exclude = self.root / ".git" / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        existing = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
+        if ".creater/" not in existing.splitlines():
+            separator = "" if not existing or existing.endswith("\n") else "\n"
+            exclude.write_text(f"{existing}{separator}.creater/\n", encoding="utf-8")
 
     def _run(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         return subprocess.run(

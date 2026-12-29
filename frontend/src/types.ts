@@ -69,3 +69,32 @@ export interface Point {
   x: number;
   y: number;
 }
+
+export interface AppSettings {
+  hermes: {
+    url: string | null;
+    profile: string | null;
+    key_set: boolean;
+  };
+  data: {
+    path: string;
+    default_path: string;
+  };
+}
+
+export interface AppSettingsPatch {
+  hermes?: {
+    url?: string | null;
+    profile?: string | null;
+    key?: string | null;
+  };
+  data?: {
+    path: string;
+  };
+}
+
+export interface HermesTestPayload {
+  url?: string | null;
+  profile?: string | null;
+  key?: string | null;
+}

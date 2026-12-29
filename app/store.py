@@ -230,6 +230,39 @@ class Store:
         self.event_callback = event_callback
         self._lock = threading.RLock()
 
+    def switch_root(self, data_dir: str | Path) -> None:
+        new_root = Path(data_dir).expanduser().resolve()
+        if not new_root.exists():
+            raise StoreError("Data folder does not exist.")
+        if not new_root.is_dir():
+            raise StoreError("Data path is not a folder.")
+        with self._lock:
+            if new_root == self.root:
+                return
+            if any(new_root.iterdir()) and not (new_root / "maps").is_dir() and not (
+                new_root / ".git"
+            ).exists():
+                raise StoreError("That folder does not look like a Creater data folder.")
+            old_root = self.root
+            old_maps = self.maps_dir
+            old_packages = self.packages_dir
+            old_git = self.git
+            if old_git is not None:
+                old_git.close()
+            self.root = new_root
+            self.maps_dir = new_root / "maps"
+            self.packages_dir = new_root / "packages"
+            try:
+                self.maps_dir.mkdir(parents=True, exist_ok=True)
+                self.packages_dir.mkdir(parents=True, exist_ok=True)
+                self.git = GitLayer(new_root)
+            except Exception as exc:
+                self.root = old_root
+                self.maps_dir = old_maps
+                self.packages_dir = old_packages
+                self.git = GitLayer(old_root)
+                raise StoreError(f"Could not use data folder: {exc}") from exc
+
     def _emit(self, name: str, **data: str) -> None:
         if self.event_callback:
             self.event_callback(name, data)
