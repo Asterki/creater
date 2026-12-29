@@ -101,3 +101,23 @@ def test_mcp_bearer_token_401_and_accepted_initialize(tmp_path):
         assert client.post("/mcp", json=request, headers=headers).status_code == 401
         authorized = client.post("/mcp", json=request, headers={**headers, "authorization": "Bearer secret"})
         assert authorized.status_code == 200
+
+
+def test_create_map_accepts_status_and_tags(tmp_path):
+    data = tmp_path / "create-options"
+    app = create_app(Settings(data=data, port=8000, mcp_token=None))
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/maps",
+            json={"title": "Options", "seed": "seed", "status": "parked", "tags": ["work", "urgent"]},
+        )
+        assert created.status_code == 200
+        payload = created.json()
+        assert payload["status"] == "parked"
+        assert payload["tags"] == ["work", "urgent"]
+        assert client.get(f"/api/maps/{payload['id']}").json()["status"] == "parked"
+
+        bad_status = client.post("/api/maps", json={"title": "Bad", "status": "nope"})
+        assert bad_status.status_code == 400
+        bad_tags = client.post("/api/maps", json={"title": "Bad", "tags": "work"})
+        assert bad_tags.status_code == 400

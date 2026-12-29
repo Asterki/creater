@@ -46,8 +46,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   listMaps: () => request<MapSummary[]>("/api/maps"),
-  createMap: (title: string, seed: string) =>
-    request<MapRecord>("/api/maps", { method: "POST", body: JSON.stringify({ title, seed }) }),
+  createMap: (
+    title: string,
+    seed: string,
+    options?: { status?: MapStatus; tags?: string[] },
+  ) =>
+    request<MapRecord>("/api/maps", {
+      method: "POST",
+      body: JSON.stringify({ title, seed, ...options }),
+    }),
   getMap: (mapId: string) => request<MapRecord>(`/api/maps/${encodeURIComponent(mapId)}`),
   patchMap: (mapId: string, changes: { status?: MapStatus; tags?: string[] }) =>
     request<Omit<MapRecord, "seed" | "nodes">>(`/api/maps/${encodeURIComponent(mapId)}`, {

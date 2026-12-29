@@ -90,7 +90,12 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
 
     @app.post("/api/maps")
     async def create_map(payload: dict[str, Any]):
-        return store.create_map(payload.get("title"), payload.get("seed", ""))
+        return store.create_map(
+            payload.get("title"),
+            payload.get("seed", ""),
+            status=payload.get("status", "shaping"),
+            tags=payload.get("tags"),
+        )
 
     @app.get("/api/maps/{map_id}")
     async def get_map(map_id: str):

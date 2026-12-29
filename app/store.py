@@ -420,11 +420,26 @@ class Store:
             self._validate_graph(map_id, nodes)
             return self._map_record(map_id, metadata, body, nodes)
 
-    def create_map(self, title: str, seed: str) -> dict[str, Any]:
+    def create_map(
+        self,
+        title: str,
+        seed: str,
+        *,
+        status: str = "shaping",
+        tags: list[str] | None = None,
+    ) -> dict[str, Any]:
         if not isinstance(title, str) or not title.strip():
             raise StoreError("map title must not be empty")
         if not isinstance(seed, str):
             raise StoreError("seed must be a string")
+        if not isinstance(status, str) or status not in MAP_STATUSES:
+            raise StoreError(f"invalid map status: {status}")
+        if tags is None:
+            normalized_tags: list[str] = []
+        elif not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+            raise StoreError("tags must be a list of strings")
+        else:
+            normalized_tags = [tag.strip() for tag in tags if tag.strip()]
         with self._lock:
             base = slugify(title.strip())
             map_id = base
@@ -436,10 +451,10 @@ class Store:
             metadata = {
                 "id": map_id,
                 "title": title.strip(),
-                "status": "shaping",
+                "status": status,
                 "created": timestamp,
                 "updated": timestamp,
-                "tags": [],
+                "tags": normalized_tags,
             }
             body = f"## Seed\n\n{seed}\n"
             self._write_map(metadata, body)

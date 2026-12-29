@@ -3,9 +3,11 @@ import { ArrowRight, ChevronDown, LoaderCircle, Plus, Settings } from "lucide-re
 import { api, errorMessage } from "../api";
 import { deriveTitle, formatDate } from "../lib/format";
 import type { Theme } from "../theme";
-import type { MapSummary } from "../types";
+import type { MapStatus, MapSummary } from "../types";
 import { NodeTypeIcon } from "./NodeTypeIcon";
 import { ThemeToggle } from "./ThemeToggle";
+
+const MAP_STATUSES: MapStatus[] = ["shaping", "parked", "committed", "archived"];
 
 const SEED_PROMPTS = [
   "A question I can't shake",
@@ -81,9 +83,11 @@ export function Home({ eventTick, onOpenMap, onOpenSettings, theme, onToggleThem
   const [loadError, setLoadError] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [seed, setSeed] = useState("");
+  const [status, setStatus] = useState<MapStatus>("shaping");
+  const [tags, setTags] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-  const [titleOpen, setTitleOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -118,10 +122,19 @@ export function Home({ eventTick, onOpenMap, onOpenSettings, theme, onToggleThem
     setCreateError(null);
     try {
       const resolvedTitle = title.trim() || deriveTitle(seed);
-      const created = await api.createMap(resolvedTitle, seed.trim());
+      const parsedTags = tags
+        .split(",")
+        .map((tag) => tag.trim())
+        .filter(Boolean);
+      const created = await api.createMap(resolvedTitle, seed.trim(), {
+        status,
+        tags: parsedTags,
+      });
       setTitle("");
       setSeed("");
-      setTitleOpen(false);
+      setStatus("shaping");
+      setTags("");
+      setOptionsOpen(false);
       onOpenMap(created.id);
     } catch (error) {
       setCreateError(errorMessage(error));
@@ -132,6 +145,12 @@ export function Home({ eventTick, onOpenMap, onOpenSettings, theme, onToggleThem
 
   return (
     <div className="home-shell">
+      <div className="home-ambient" aria-hidden="true">
+        <span className="ambient-glow ambient-glow-green" />
+        <span className="ambient-glow ambient-glow-blue" />
+        <span className="ambient-glow ambient-glow-purple" />
+        <span className="ambient-glow ambient-glow-warm" />
+      </div>
       <header className="home-topbar">
         <div className="home-brand">
           <div className="brand-mark" aria-hidden="true">
@@ -195,32 +214,58 @@ export function Home({ eventTick, onOpenMap, onOpenSettings, theme, onToggleThem
               <div className="idea-composer-bar">
                 <button
                   type="button"
-                  className="title-disclosure"
-                  aria-expanded={titleOpen}
-                  onClick={() => setTitleOpen((open) => !open)}
+                  className="composer-options-toggle"
+                  aria-label="Map options"
+                  aria-expanded={optionsOpen}
+                  aria-controls="composer-options"
+                  onClick={() => setOptionsOpen((open) => !open)}
                 >
-                  <ChevronDown size={14} aria-hidden="true" />
-                  <span>{title.trim() || "Working title"}</span>
-                  <span className="title-optional">Optional</span>
+                  <ChevronDown size={17} aria-hidden="true" />
                 </button>
                 <button type="submit" className="button primary" disabled={creating}>
                   {creating ? <LoaderCircle size={16} className="spin" /> : <Plus size={16} />}
                   {creating ? "Saving…" : "Create map"}
                 </button>
               </div>
+              {optionsOpen && (
+                <div className="composer-options" id="composer-options">
+                  <label className="field">
+                    <span className="field-label">Working title</span>
+                    <input
+                      type="text"
+                      value={title}
+                      onChange={(event) => setTitle(event.target.value)}
+                      placeholder="Optional — leave blank to name it from the idea"
+                      maxLength={120}
+                    />
+                  </label>
+                  <div className="composer-options-row">
+                    <label className="field">
+                      <span className="field-label">Status</span>
+                      <select
+                        value={status}
+                        onChange={(event) => setStatus(event.target.value as MapStatus)}
+                      >
+                        {MAP_STATUSES.map((option) => (
+                          <option key={option} value={option}>
+                            {option.charAt(0).toUpperCase() + option.slice(1)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Tags</span>
+                      <input
+                        type="text"
+                        value={tags}
+                        onChange={(event) => setTags(event.target.value)}
+                        placeholder="work, urgent"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
             </div>
-            {titleOpen && (
-              <label className="field home-title-field">
-                <span className="field-label">Working title</span>
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(event) => setTitle(event.target.value)}
-                  placeholder="Optional — leave blank to name it from the idea"
-                  maxLength={120}
-                />
-              </label>
-            )}
             {createError && (
               <p className="inline-error" role="alert">
                 {createError}

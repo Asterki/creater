@@ -44,7 +44,7 @@ describe("Home map creation", () => {
     vi.mocked(api.createMap).mockReset().mockResolvedValue(created);
   });
 
-  it("starts with the centered idea composer and an optional title disclosure", async () => {
+  it("opens map setup options from a chevron-only toggle", async () => {
     renderHome();
     await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
 
@@ -52,8 +52,22 @@ describe("Home map creation", () => {
       screen.getByRole("heading", { name: "What are we creating today?" }),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("Working title")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /working title/i }));
+    const toggle = screen.getByRole("button", { name: "Map options" });
+    expect(toggle).toHaveTextContent("");
+    fireEvent.click(toggle);
     expect(screen.getByLabelText("Working title")).toBeInTheDocument();
+    expect(screen.getByLabelText("Status")).toBeInTheDocument();
+    expect(screen.getByLabelText("Tags")).toBeInTheDocument();
+  });
+
+  it("adds ambient glows behind the creative workspace", async () => {
+    renderHome();
+    await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
+
+    const ambient = document.querySelector(".home-ambient");
+    expect(ambient).not.toBeNull();
+    expect(ambient).toHaveAttribute("aria-hidden", "true");
+    expect(ambient?.querySelectorAll(".ambient-glow").length).toBeGreaterThanOrEqual(3);
   });
 
   it("starts from a seed prompt that fills the idea field", async () => {
@@ -82,12 +96,17 @@ describe("Home map creation", () => {
       "Add a title or an idea to start.",
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /working title/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
     fireEvent.change(screen.getByLabelText("Working title"), {
       target: { value: "Quick idea" },
     });
     fireEvent.click(screen.getByRole("button", { name: /create map/i }));
-    await waitFor(() => expect(api.createMap).toHaveBeenCalledWith("Quick idea", ""));
+    await waitFor(() =>
+      expect(api.createMap).toHaveBeenCalledWith("Quick idea", "", {
+        status: "shaping",
+        tags: [],
+      }),
+    );
     expect(onOpenMap).toHaveBeenCalledWith("saved-map");
 
     vi.mocked(api.createMap).mockClear();
@@ -96,8 +115,32 @@ describe("Home map creation", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /create map/i }));
     await waitFor(() =>
-      expect(api.createMap).toHaveBeenCalledWith("A rough thought", "A rough thought."),
+      expect(api.createMap).toHaveBeenCalledWith("A rough thought", "A rough thought.", {
+        status: "shaping",
+        tags: [],
+      }),
     );
+  });
+
+  it("creates a map with status and tags chosen in the options panel", async () => {
+    const { onOpenMap } = renderHome();
+    await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
+
+    fireEvent.change(screen.getByLabelText("Idea"), {
+      target: { value: "A studio habit." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "parked" } });
+    fireEvent.change(screen.getByLabelText("Tags"), { target: { value: "work, urgent" } });
+    fireEvent.click(screen.getByRole("button", { name: /create map/i }));
+
+    await waitFor(() =>
+      expect(api.createMap).toHaveBeenCalledWith("A studio habit", "A studio habit.", {
+        status: "parked",
+        tags: ["work", "urgent"],
+      }),
+    );
+    expect(onOpenMap).toHaveBeenCalledWith("saved-map");
   });
 });
 
