@@ -47,6 +47,7 @@ export interface NodeSummary {
   pos: [number, number] | null;
   answered_at?: string | null;
   rejected_reason?: string | null;
+  tags: string[];
 }
 
 export interface NodeRecord extends NodeSummary {

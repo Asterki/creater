@@ -26,6 +26,7 @@ const node: NodeRecord = {
   edges: [],
   draft: false,
   pos: null,
+  tags: [],
   body: "Daily streak",
   created: "2026-12-29T00:00:00Z",
   updated: "2026-12-29T00:00:00Z",
@@ -51,6 +52,7 @@ const map: MapRecord = {
       edges: [],
       draft: false,
       pos: null,
+      tags: [],
     },
     {
       id: node.id,
@@ -63,6 +65,7 @@ const map: MapRecord = {
       edges: [],
       draft: false,
       pos: null,
+      tags: [],
     },
   ],
 };
@@ -144,6 +147,30 @@ describe("SidePanel actions", () => {
     fireEvent.click(screen.getByRole("button", { name: /discard draft/i }));
     await waitFor(() => expect(api.deleteNode).toHaveBeenCalledWith("n-abc123"));
     await waitFor(() => expect(handlers.onChanged).toHaveBeenCalledTimes(2));
+  });
+
+  it("shows node tags and saves edited comma-separated tags", async () => {
+    const handlers = renderPanel({ tags: ["work"] });
+    expect(screen.getByText("work")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /edit tags/i }));
+    const input = screen.getByLabelText("Tags");
+    expect(input).toHaveValue("work");
+    fireEvent.change(input, { target: { value: "work, urgent" } });
+    fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() =>
+      expect(api.patchNode).toHaveBeenCalledWith("n-abc123", { tags: ["work", "urgent"] }),
+    );
+    await waitFor(() => expect(handlers.onChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it("clears node tags when the tag input is emptied", async () => {
+    renderPanel({ tags: ["work"] });
+    fireEvent.click(screen.getByRole("button", { name: /edit tags/i }));
+    fireEvent.change(screen.getByLabelText("Tags"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() =>
+      expect(api.patchNode).toHaveBeenCalledWith("n-abc123", { tags: [] }),
+    );
   });
 
   it("reports draft review errors", async () => {

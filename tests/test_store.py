@@ -89,3 +89,38 @@ def test_map_node_summaries_include_plain_snippet(store, make_map):
     assert summaries[center["id"]]["snippet"] == "First real line"
     assert len(summaries[long_node["id"]]["snippet"]) == 160
     assert summaries[heading_node["id"]]["snippet"] == "Only heading"
+
+
+def test_node_tags_normalize_update_and_clear(store, make_map):
+    map_record, center = make_map("Tags")
+    node = store.add_node(
+        map_record["id"], "concept", "Tagged", parent=center["id"],
+        tags=["work", " work ", "Urgent"],
+    )
+    loaded = {item["id"]: item for item in store.get_map(map_record["id"])["nodes"]}
+    assert loaded[node["id"]]["tags"] == ["work", "Urgent"]
+    assert store.get_node(node["id"])["tags"] == ["work", "Urgent"]
+    assert store.update_node(node["id"], {"tags": []})["tags"] == []
+    assert store.get_node(node["id"])["tags"] == []
+
+
+def test_node_tags_validate_shape_and_limits(store, make_map):
+    map_record, center = make_map("Tag limits")
+    with pytest.raises(StoreError, match="tags"):
+        store.add_node(map_record["id"], "concept", "Bad", parent=center["id"], tags="work")
+    with pytest.raises(StoreError, match="tags"):
+        store.update_node(center["id"], {"tags": [1]})
+    with pytest.raises(StoreError, match="12 tags"):
+        store.update_node(center["id"], {"tags": [f"t{i}" for i in range(13)]})
+    with pytest.raises(StoreError, match="32"):
+        store.update_node(center["id"], {"tags": ["x" * 33]})
+
+
+def test_legacy_node_file_without_or_malformed_tags_defaults_to_empty(store, make_map):
+    map_record, center = make_map("Legacy")
+    path = store.maps_dir / map_record["id"] / "nodes" / f"{center['id']}.md"
+    raw = path.read_text()
+    path.write_text(re.sub(r"^tags:.*\n", "", raw, flags=re.MULTILINE))
+    assert store.get_map(map_record["id"])["nodes"][0]["tags"] == []
+    path.write_text(re.sub(r"^tags:.*$", "tags: work", raw, flags=re.MULTILINE))
+    assert store.get_map(map_record["id"])["nodes"][0]["tags"] == []

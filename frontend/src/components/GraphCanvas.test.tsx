@@ -21,6 +21,7 @@ function node(id: string, overrides: Partial<NodeSummary> = {}): NodeSummary {
     edges: [],
     draft: false,
     pos: [0, 0],
+    tags: [],
     ...overrides,
   };
 }

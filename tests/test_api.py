@@ -123,6 +123,25 @@ def test_create_map_accepts_status_and_tags(tmp_path):
         assert bad_tags.status_code == 400
 
 
+def test_node_tags_patch_validation_and_update(tmp_path):
+    data = tmp_path / "node-tags"
+    app = create_app(Settings(data=data, port=8000, mcp_token=None), store=Store(data))
+    with TestClient(app) as client:
+        created = client.post("/api/maps", json={"title": "Node Tags", "seed": "seed"}).json()
+        map_id = created["id"]
+        center = client.post(
+            f"/api/maps/{map_id}/nodes",
+            json={"type": "idea", "title": "Center", "parent": None, "tags": ["work", " work "]},
+        ).json()
+        assert center["tags"] == ["work"]
+        bad_tags = client.patch(f"/api/nodes/{center['id']}", json={"tags": "bad"})
+        assert bad_tags.status_code == 400
+        cleared = client.patch(f"/api/nodes/{center['id']}", json={"tags": []})
+        assert cleared.status_code == 200
+        assert cleared.json()["tags"] == []
+        assert client.get(f"/api/nodes/{center['id']}").json()["tags"] == []
+
+
 def test_link_supports_richer_relations(tmp_path):
     data = tmp_path / "richer-links"
     app = create_app(Settings(data=data, port=8000, mcp_token=None), store=Store(data))

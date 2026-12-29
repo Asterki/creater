@@ -33,6 +33,8 @@ LINK_RELS = {
     "related",
 }
 BASE36 = string.digits + string.ascii_lowercase
+MAX_NODE_TAGS = 12
+MAX_NODE_TAG_LENGTH = 32
 
 MAP_KEYS = ("id", "title", "status", "created", "updated", "tags")
 PACKAGE_KEYS = ("package", "title", "generated", "status")
@@ -50,6 +52,7 @@ NODE_KEYS = (
     "pos",
     "answered_at",
     "rejected_reason",
+    "tags",
 )
 
 
@@ -112,6 +115,45 @@ def _atomic_write(path: Path, contents: str) -> None:
             Path(temporary).unlink(missing_ok=True)
 
 
+def _node_tags(raw: Any, *, strict: bool) -> list[str]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        if strict:
+            raise StoreError("tags must be a list of strings")
+        return []
+    tags: list[str] = []
+    seen: set[str] = set()
+    for value in raw:
+        if not isinstance(value, str):
+            if strict:
+                raise StoreError("tags must be a list of strings")
+            continue
+        tag = value.strip()
+        if not tag:
+            continue
+        if len(tag) > MAX_NODE_TAG_LENGTH:
+            if strict:
+                raise StoreError(f"tags must be at most {MAX_NODE_TAG_LENGTH} characters")
+            tag = tag[:MAX_NODE_TAG_LENGTH].strip()
+        if not tag or tag in seen:
+            continue
+        seen.add(tag)
+        tags.append(tag)
+    if len(tags) > MAX_NODE_TAGS:
+        if strict:
+            raise StoreError(f"nodes may have at most {MAX_NODE_TAGS} tags")
+        tags = tags[:MAX_NODE_TAGS]
+    return tags
+
+
+def _node_from_metadata(metadata: dict[str, Any], body: str) -> dict[str, Any]:
+    node = {key: metadata.get(key) for key in NODE_KEYS}
+    node["tags"] = _node_tags(node.get("tags"), strict=False)
+    node["body"] = body
+    return node
+
+
 def _summary(node: dict[str, Any]) -> dict[str, Any]:
     summary = {
         key: node[key]
@@ -127,6 +169,7 @@ def _summary(node: dict[str, Any]) -> dict[str, Any]:
             "pos",
             "answered_at",
             "rejected_reason",
+            "tags",
         )
     }
     summary["snippet"] = _inline_summary(str(node.get("body", "")))[:160]
@@ -302,8 +345,7 @@ class Store:
         nodes: list[dict[str, Any]] = []
         for path in sorted(directory.glob("n-*.md")):
             metadata, body = _read(path)
-            node = {key: metadata.get(key) for key in NODE_KEYS}
-            node["body"] = body
+            node = _node_from_metadata(metadata, body)
             if node["id"] != path.stem or node["map"] != map_id:
                 raise StoreError(f"node identity mismatch in {path}")
             nodes.append(node)
@@ -336,6 +378,7 @@ class Store:
             raise StoreError(f"invalid node status: {node.get('status')}")
         if not isinstance(node.get("title"), str) or not node["title"].strip():
             raise StoreError("node title must not be empty")
+        node["tags"] = _node_tags(node.get("tags"), strict=True)
         if not isinstance(node.get("draft"), bool):
             raise StoreError("draft must be a boolean")
         if node.get("parent") is not None and not isinstance(node.get("parent"), str):
@@ -483,8 +526,7 @@ class Store:
                 node_path = directory / "nodes" / f"{node_id}.md"
                 if node_path.is_file():
                     node_meta, body = _read(node_path)
-                    node = {key: node_meta.get(key) for key in NODE_KEYS}
-                    node["body"] = body
+                    node = _node_from_metadata(node_meta, body)
                     metadata, map_body = self._read_map(directory.name)
                     nodes = self._read_nodes(directory.name)
                     return node, nodes, metadata, map_body
@@ -518,6 +560,7 @@ class Store:
         parent: str | None = None,
         edges: list[dict[str, str]] | None = None,
         draft: bool = True,
+        tags: list[str] | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             metadata, _ = self._read_map(map_id)
@@ -537,6 +580,7 @@ class Store:
                 "pos": None,
                 "answered_at": None,
                 "rejected_reason": None,
+                "tags": tags,
                 "body": body,
             }
             proposed = [*nodes, node]
@@ -548,7 +592,7 @@ class Store:
             return node
 
     def update_node(self, node_id: str, changes: dict[str, Any], *, ui_save: bool = False) -> dict[str, Any]:
-        allowed = {"title", "body", "type", "status", "pos", "rejected_reason", "draft"}
+        allowed = {"title", "body", "type", "status", "pos", "rejected_reason", "draft", "tags"}
         unknown = set(changes) - allowed
         if unknown:
             raise StoreError(f"unsupported node fields: {', '.join(sorted(unknown))}")

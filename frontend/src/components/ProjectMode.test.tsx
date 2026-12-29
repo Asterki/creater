@@ -112,6 +112,7 @@ const root: NodeSummary = {
   edges: [],
   draft: false,
   pos: null,
+  tags: [],
 };
 
 const child: NodeSummary = {
@@ -125,6 +126,7 @@ const child: NodeSummary = {
   edges: [],
   draft: false,
   pos: null,
+  tags: [],
 };
 
 const map: MapRecord = {

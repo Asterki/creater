@@ -23,6 +23,13 @@ import {
 import { MarkdownView } from "./MarkdownView";
 import { NodeTypeIcon } from "./NodeTypeIcon";
 
+function parseTags(value: string): string[] {
+  return value
+    .split(",")
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+}
+
 interface SidePanelProps {
   map: MapRecord;
   nodeId: string;
@@ -61,6 +68,8 @@ export function SidePanel({
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [tagsOpen, setTagsOpen] = useState(false);
+  const [tagsInput, setTagsInput] = useState("");
 
 
   const nodesById = useMemo(() => new Map(map.nodes.map((item) => [item.id, item])), [map.nodes]);
@@ -93,6 +102,17 @@ export function SidePanel({
     } finally {
       setBusy(false);
     }
+  }
+
+  function handleSaveTags(event: FormEvent) {
+    event.preventDefault();
+    if (!node) return;
+    const tags = parseTags(tagsInput);
+    run(async () => {
+      await api.patchNode(node.id, { tags });
+      setTagsOpen(false);
+      onChanged();
+    }, "Could not save tags").catch(() => undefined);
   }
 
   function handleTypeChange(nextType: NodeType) {
@@ -255,6 +275,55 @@ export function SidePanel({
             <h2 className="panel-title">{node.title}</h2>
             <div className="node-id" title="Node id">
               {node.id}
+            </div>
+            <div className="meta-row">
+              <span className="meta-label">Tags</span>
+              {tagsOpen ? (
+                <form className="quick-actions" onSubmit={handleSaveTags}>
+                  <input
+                    value={tagsInput}
+                    onChange={(event) => setTagsInput(event.target.value)}
+                    aria-label="Tags"
+                    placeholder="work, urgent"
+                    disabled={busy}
+                    autoFocus
+                  />
+                  <button type="submit" className="button primary small" disabled={busy}>
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    onClick={() => setTagsOpen(false)}
+                    disabled={busy}
+                  >
+                    Cancel
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <span>
+                    {node.tags.length === 0
+                      ? "None"
+                      : node.tags.map((tag) => (
+                          <span key={tag} className="draft-chip">
+                            {tag}
+                          </span>
+                        ))}
+                  </span>
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    onClick={() => {
+                      setTagsInput(node.tags.join(", "));
+                      setTagsOpen(true);
+                    }}
+                    disabled={busy}
+                  >
+                    Edit tags
+                  </button>
+                </>
+              )}
             </div>
             {node.draft && (
               <div className="quick-actions" role="group" aria-label="Draft review">
