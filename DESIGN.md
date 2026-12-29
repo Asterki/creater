@@ -81,18 +81,26 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
 
 ## Layout
 
-- **Home:** 52px sticky top bar with the node mark, "Creater" wordmark, Settings
-  and theme toggle on the subtle surface. The workspace is a centered single
-  column on the dot-grid canvas: a large two-line "What are we creating
-  today?" heading, a root-node idea composer with connector ports and optional
-  title disclosure, seed prompt pills, then the maps list as graph-glyph rows.
-  On wide screens a decorative idea-type constellation floats behind the hero
-  with a slow dash/drift motion (hidden below 1280px and reduced-motion safe).
-  Mobile keeps the same centered column with tighter spacing.
+- **Home:** 52px sticky top bar with the node mark, "Creater" wordmark,
+  Questions, Settings and theme toggle on the subtle surface. The workspace is
+  a centered single column on the dot-grid canvas: a large two-line "What are
+  we creating today?" heading, a root-node idea composer with connector ports
+  and optional title disclosure, seed prompt pills, then the maps list as
+  graph-glyph rows, then a **Revisit** section only when parked maps or open
+  questions exist. Revisit lists parked map rows and up to the three oldest
+  open questions, with an **Open questions** button; parked maps appear only
+  in Revisit, not in the main Maps list. On wide screens a decorative
+  idea-type constellation floats behind the hero with a slow dash/drift
+  motion (hidden below 1280px and reduced-motion safe). Mobile keeps the same
+  centered column with tighter spacing.
+- **Questions page:** same shell and 52px top bar as Settings (Back, Questions
+  title), with an **Open questions** heading, count, Refresh button, and
+  question rows showing map title, title, and wrapping snippet. Rows open the
+  map with that question selected; the empty state reads `No open questions.`
 - **Project mode:** 52px top bar (back, map title, status select, Graveyard,
-  Map health, Package, Think menu, Hermes, theme toggle); full-bleed graph
-  canvas below; 420px right side panel for node details; dialogs overlay the
-  canvas. The Think menu is a raised surface with border, 6px radius and
+  Map health, Decisions, Package, Think menu, Hermes, theme toggle); full-bleed
+  graph canvas below; 420px right side panel for node details; dialogs overlay
+  the canvas. The Think menu is a raised surface with border, 6px radius and
   `--shadow-md`.
 - **Mobile project mode (<= 720px):** top bar wraps the map title under the
   controls; button labels collapse to icons; the side panel fills the viewport.
@@ -142,9 +150,16 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
 - **Dialogs:** compact centred modal over the themed scrim with a header,
   message and right-aligned actions. The package dialog shows output on the
   subtle surface with Copy. The **Map health** dialog shows counted sections
-  for Contradictions (node pair plus reason), Orphans, and Open questions;
-  node titles are buttons that select the node on the canvas and close the
-  dialog, and empty sections read `None.`
+  for Contradictions (node pair plus reason), Orphans, and Open questions
+  (active and parked); node titles are buttons that select the node on the
+  canvas and close the dialog, and empty sections read `None.` The
+  **Decisions** dialog lists non-rejected decision nodes newest first, each row
+  with a decision icon, title, snippet, and status pill; selecting a row
+  selects the node and closes the dialog, and the empty state reads
+  `No decisions yet.`
+- **Revisit panel:** sits below Maps and reuses map-list/question-row styling.
+  Question rows show map title, question title, and snippet and open the map
+  at that node; parked map rows open the map.
 - **Markdown:** sans headings, mono inline code and fenced blocks on the subtle
   surface; links use the accent.
 - **Empty states:** a dashed neutral container with one line of direction. An
@@ -165,7 +180,9 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   proxy rejects all other choices.
 - Thinking moves prefill the composer with an editable prompt and focus it;
   they never auto-send. Drafts are accepted or discarded from the side panel,
-  not from Hermes.
+  not from Hermes. **Interview me** asks one question at a time, records
+  answers with MCP tools while creating new nodes as drafts, and stops for
+  approval before any tool that changes existing nodes.
 - When Hermes is unconfigured or unreachable, the dock shows one plain-language
   line and disables the composer without affecting the rest of the app.
 

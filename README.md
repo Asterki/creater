@@ -99,8 +99,9 @@ the rest of Creater stays fully usable. Tool approvals are surfaced as
 
 - **Thinking moves** — node moves (Expand, Challenge, Find missing questions,
   Split, Steelman, Find analogies, What would change my mind, Find evidence)
-  live in the node panel's **Think** section; map moves (Spar, Find gaps,
-  Cluster themes, Propose structure) live in the top-bar **Think** menu.
+  live in the node panel's **Think** section; map moves (Interview me, Spar,
+  Find gaps, Cluster themes, Propose structure) live in the top-bar **Think**
+  menu.
 - **Hermes handoff** — picking a move prefills the editable Hermes composer
   with a draft-only prompt and focuses it. Nothing is sent automatically; press
   Send to run it.
@@ -128,6 +129,33 @@ the rest of Creater stays fully usable. Tool approvals are surfaced as
   nodes). Rejected nodes are excluded. Selecting a node in the dialog selects
   it on the canvas and closes the dialog. The same report is available at
   `GET /api/maps/{map_id}/health` and through the MCP `map_health` tool.
+  Map health's open questions include both active and parked question nodes.
+
+## Questions, interviews, and decisions
+
+- **Questions** — **Questions** in the landing-page header opens a global page
+  listing every active question node across all maps, oldest first, with its
+  map title, title, snippet, a count, and Refresh. Selecting a row opens that
+  map with the question selected. Only active questions appear here; parked
+  questions are excluded (Map health still shows active and parked). The same
+  list is at `GET /api/questions` and through the MCP `list_open_questions`
+  tool.
+- **Decisions** — **Decisions** in the project top bar opens a dialog listing
+  non-rejected decision nodes for the map, newest updated first, with title,
+  snippet, and status pill. Selecting a decision selects that node on the
+  canvas and closes the dialog; rejected decisions are excluded. Available at
+  `GET /api/maps/{map_id}/decisions` and through the MCP `list_decisions` tool.
+- **Interview me** — the map-scope **Interview me** thinking move asks Hermes
+  to interview one question at a time, record and answer nodes with the
+  Creater MCP tools, create new nodes as drafts (`draft=True`), and stop for
+  approval before any tool that changes existing nodes. Approvals stay
+  `Approve once` / `Deny`; Hermes never auto-approves.
+- **Revisit** — the landing page shows a **Revisit** section when there are
+  parked maps or open questions: parked map rows plus up to the three oldest
+  open questions (oldest first), with an **Open questions** button to the
+  global page. Selecting a parked map opens it; selecting a question opens its
+  map at that node. Parked maps live only in Revisit on the landing page, not
+  in the main Maps list.
 
 ## Tests and Make targets
 
