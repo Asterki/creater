@@ -68,6 +68,7 @@ export interface MapSummary {
   created: string;
   updated: string;
   tags: string[];
+  outcome: string;
   node_count: number;
 }
 

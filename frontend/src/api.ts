@@ -91,7 +91,10 @@ export const api = {
         `/api/maps/${encodeURIComponent(mapId)}/decisions`,
       )
     ).decisions,
-  patchMap: (mapId: string, changes: { status?: MapStatus; tags?: string[] }) =>
+  patchMap: (
+    mapId: string,
+    changes: { status?: MapStatus; tags?: string[]; outcome?: string },
+  ) =>
     request<Omit<MapRecord, "seed" | "nodes">>(`/api/maps/${encodeURIComponent(mapId)}`, {
       method: "PATCH",
       body: JSON.stringify(changes),

@@ -154,6 +154,11 @@ def build_mcp(store: Store) -> FastMCP:
         return result(lambda: store.set_map_status(map_id, status))
 
     @server.tool()
+    def set_map_outcome(map_id: str, outcome: str) -> dict[str, Any]:
+        """Set the map's outcome note."""
+        return result(lambda: store.update_map(map_id, {"outcome": outcome}))
+
+    @server.tool()
     def compile_package(map_id: str) -> dict[str, Any]:
         """Compile a committed map's brief into packages/<map-id>.md."""
         return result(lambda: store.compile_package(map_id))

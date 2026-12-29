@@ -31,6 +31,8 @@ export function SynthesisDialog({
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [outcome, setOutcome] = useState(map.outcome);
+  const [savingOutcome, setSavingOutcome] = useState(false);
   const [copied, setCopied] = useState(false);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const wasOpenRef = useRef(false);
@@ -66,8 +68,9 @@ export function SynthesisDialog({
     setSelectedIds(visibleNodes.map((node) => node.id));
     setMarkdown(null);
     setError(null);
+    setOutcome(map.outcome);
     setCopied(false);
-  }, [open, visibleNodes]);
+  }, [open, visibleNodes, map.outcome]);
 
   useEffect(() => {
     if (!open) return;
@@ -112,6 +115,21 @@ export function SynthesisDialog({
       onError(message);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleSaveOutcome() {
+    setSavingOutcome(true);
+    setError(null);
+    try {
+      await api.patchMap(map.id, { outcome });
+      onChanged();
+    } catch (err) {
+      const message = errorMessage(err);
+      setError(message);
+      onError(message);
+    } finally {
+      setSavingOutcome(false);
     }
   }
 
@@ -244,6 +262,29 @@ export function SynthesisDialog({
             </div>
           </div>
         )}
+        <div className="synthesis-preview">
+          <label className="field">
+            <span className="field-label">Outcome note</span>
+            <textarea
+              value={outcome}
+              onChange={(event) => setOutcome(event.target.value)}
+              placeholder="What came out of this map?"
+              rows={3}
+              maxLength={20000}
+              disabled={savingOutcome}
+            />
+          </label>
+          <div className="synthesis-preview-actions">
+            <button
+              type="button"
+              className="button secondary small"
+              onClick={() => void handleSaveOutcome()}
+              disabled={savingOutcome}
+            >
+              {savingOutcome ? "Saving…" : "Save outcome"}
+            </button>
+          </div>
+        </div>
         <div className="dialog-actions">
           <button className="button secondary" onClick={close}>
             Close

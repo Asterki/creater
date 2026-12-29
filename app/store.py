@@ -43,7 +43,8 @@ BASE36 = string.digits + string.ascii_lowercase
 MAX_NODE_TAGS = 12
 MAX_NODE_TAG_LENGTH = 32
 
-MAP_KEYS = ("id", "title", "status", "created", "updated", "tags")
+MAP_KEYS = ("id", "title", "status", "created", "updated", "tags", "outcome")
+MAX_OUTCOME_LENGTH = 20000
 PACKAGE_KEYS = ("package", "title", "generated", "status")
 NODE_KEYS = (
     "id",
@@ -510,6 +511,11 @@ class Store:
             raise StoreError(f"map id mismatch in {map_id}/map.md")
         if not isinstance(metadata.get("status"), str) or metadata["status"] not in MAP_STATUSES:
             raise StoreError(f"invalid map status: {metadata.get('status')}")
+        outcome = metadata.get("outcome")
+        if outcome is None:
+            metadata["outcome"] = ""
+        elif not isinstance(outcome, str):
+            raise StoreError("map outcome must be a string")
         return metadata, body
 
     def _read_nodes(self, map_id: str) -> list[dict[str, Any]]:
@@ -742,6 +748,7 @@ class Store:
                 "created": timestamp,
                 "updated": timestamp,
                 "tags": normalized_tags,
+                "outcome": "",
             }
             body = f"## Seed\n\n{seed}\n"
             self._write_map(metadata, body)
@@ -960,10 +967,18 @@ class Store:
             return metadata
 
     def update_map(self, map_id: str, changes: dict[str, Any]) -> dict[str, Any]:
-        allowed = {"status", "tags"}
+        allowed = {"status", "tags", "outcome"}
         unknown = set(changes) - allowed
         if unknown:
             raise StoreError(f"unsupported map fields: {', '.join(sorted(unknown))}")
+        if "outcome" in changes:
+            outcome = changes["outcome"]
+            if not isinstance(outcome, str):
+                raise StoreError("outcome must be a string")
+            outcome = outcome.strip()
+            if len(outcome) > MAX_OUTCOME_LENGTH:
+                raise StoreError(f"outcome must be at most {MAX_OUTCOME_LENGTH} characters")
+            changes = {**changes, "outcome": outcome}
         with self._lock:
             metadata, body = self._read_map(map_id)
             if "status" in changes and (

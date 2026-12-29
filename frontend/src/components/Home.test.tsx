@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Home } from "./Home";
 import { api } from "../api";
+import { MAP_TEMPLATES } from "../lib/templates";
 import type { MapRecord, MapSummary, OpenQuestion } from "../types";
 
 vi.mock("../api", () => ({
@@ -20,6 +21,7 @@ const created: MapRecord = {
   created: "2026-12-29T00:00:00Z",
   updated: "2026-12-29T00:00:00Z",
   tags: [],
+  outcome: "",
   seed: "",
   nodes: [],
 };
@@ -31,6 +33,7 @@ const shapingMap: MapSummary = {
   created: "2026-12-29T00:00:00Z",
   updated: "2026-12-29T00:00:00Z",
   tags: [],
+  outcome: "",
   node_count: 2,
 };
 
@@ -41,6 +44,7 @@ const parkedMap: MapSummary = {
   created: "2026-12-28T00:00:00Z",
   updated: "2026-12-28T00:00:00Z",
   tags: [],
+  outcome: "",
   node_count: 1,
 };
 
@@ -178,6 +182,72 @@ describe("Home map creation", () => {
       }),
     );
     expect(onOpenMap).toHaveBeenCalledWith("saved-map");
+  });
+
+  it("fills composer fields from an explicitly chosen template", async () => {
+    renderHome();
+    await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    const select = screen.getByLabelText("Template") as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual([
+      "None",
+      "Decision",
+      "Research question",
+      "Project brief",
+    ]);
+    expect(select).toHaveValue("");
+
+    const research = MAP_TEMPLATES.find((template) => template.id === "research")!;
+    fireEvent.change(select, { target: { value: "research" } });
+    expect(screen.getByLabelText("Idea")).toHaveValue(research.seed);
+    expect(screen.getByLabelText("Working title")).toHaveValue(research.title);
+    expect(screen.getByLabelText("Tags")).toHaveValue(research.tags.join(", "));
+    expect(screen.getByLabelText("Status")).toHaveValue(research.status);
+  });
+
+  it("keeps typed values until a template is explicitly chosen again", async () => {
+    renderHome();
+    await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
+
+    fireEvent.change(screen.getByLabelText("Idea"), { target: { value: "My own idea." } });
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    fireEvent.change(screen.getByLabelText("Working title"), {
+      target: { value: "My title" },
+    });
+    fireEvent.change(screen.getByLabelText("Tags"), { target: { value: "mine" } });
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "parked" } });
+    const select = screen.getByLabelText("Template");
+    expect(screen.getByLabelText("Idea")).toHaveValue("My own idea.");
+
+    const decision = MAP_TEMPLATES.find((template) => template.id === "decision")!;
+    fireEvent.change(select, { target: { value: "decision" } });
+    expect(screen.getByLabelText("Idea")).toHaveValue(decision.seed);
+    expect(screen.getByLabelText("Working title")).toHaveValue(decision.title);
+    expect(screen.getByLabelText("Tags")).toHaveValue(decision.tags.join(", "));
+    expect(screen.getByLabelText("Status")).toHaveValue(decision.status);
+
+    fireEvent.change(screen.getByLabelText("Idea"), { target: { value: "Edited after template." } });
+    fireEvent.change(select, { target: { value: "" } });
+    expect(screen.getByLabelText("Idea")).toHaveValue("Edited after template.");
+    expect(screen.getByLabelText("Working title")).toHaveValue(decision.title);
+  });
+
+  it("creates a map with the chosen template fields", async () => {
+    renderHome();
+    await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    fireEvent.change(screen.getByLabelText("Template"), { target: { value: "project" } });
+    const project = MAP_TEMPLATES.find((template) => template.id === "project")!;
+    fireEvent.click(screen.getByRole("button", { name: /create map/i }));
+
+    await waitFor(() =>
+      expect(api.createMap).toHaveBeenCalledWith(project.title, project.seed, {
+        status: project.status,
+        tags: project.tags,
+      }),
+    );
   });
 });
 

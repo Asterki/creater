@@ -5,7 +5,7 @@ import { api } from "../api";
 import type { MapRecord, NodeSummary } from "../types";
 
 vi.mock("../api", () => ({
-  api: { synthesizeMap: vi.fn() },
+  api: { synthesizeMap: vi.fn(), patchMap: vi.fn() },
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
 
@@ -58,6 +58,7 @@ const map: MapRecord = {
   created: "2026-12-29T00:00:00Z",
   updated: "2026-12-29T00:00:00Z",
   tags: [],
+  outcome: "",
   seed: "seed",
   nodes: [root, child, rejected],
 };
@@ -84,6 +85,7 @@ function renderDialog(overrides: Partial<Parameters<typeof SynthesisDialog>[0]> 
 describe("SynthesisDialog", () => {
   beforeEach(() => {
     vi.mocked(api.synthesizeMap).mockReset().mockResolvedValue({ markdown });
+    vi.mocked(api.patchMap).mockReset().mockResolvedValue({} as never);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText: vi.fn().mockResolvedValue(undefined) },
@@ -175,6 +177,22 @@ describe("SynthesisDialog", () => {
     expect(clickSpy.mock.instances[0]).toHaveAttribute("download", "map.md");
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock");
     clickSpy.mockRestore();
+  });
+
+  it("initializes the outcome note from the map and saves edits", async () => {
+    const { onChanged } = renderDialog({
+      map: { ...structuredClone(map), outcome: "Initial outcome" },
+    });
+
+    const note = screen.getByLabelText("Outcome note");
+    expect(note).toHaveValue("Initial outcome");
+    fireEvent.change(note, { target: { value: "Shipped it" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save outcome" }));
+
+    await waitFor(() =>
+      expect(api.patchMap).toHaveBeenCalledWith("map", { outcome: "Shipped it" }),
+    );
+    expect(onChanged).toHaveBeenCalled();
   });
 
   it("reports API errors", async () => {

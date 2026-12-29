@@ -124,3 +124,27 @@ def test_legacy_node_file_without_or_malformed_tags_defaults_to_empty(store, mak
     assert store.get_map(map_record["id"])["nodes"][0]["tags"] == []
     path.write_text(re.sub(r"^tags:.*$", "tags: work", raw, flags=re.MULTILINE))
     assert store.get_map(map_record["id"])["nodes"][0]["tags"] == []
+
+
+def test_map_outcome_defaults_persists_and_validates(store, make_map):
+    map_record, _ = make_map("Outcome")
+    assert map_record["outcome"] == ""
+    assert store.get_map(map_record["id"])["outcome"] == ""
+    assert store.list_maps()[0]["outcome"] == ""
+
+    updated = store.update_map(map_record["id"], {"outcome": "  Shipped it  "})
+    assert updated["outcome"] == "Shipped it"
+    assert store.get_map(map_record["id"])["outcome"] == "Shipped it"
+    assert store.list_maps()[0]["outcome"] == "Shipped it"
+
+    path = store.maps_dir / map_record["id"] / "map.md"
+    raw = path.read_text()
+    path.write_text(re.sub(r"^outcome:.*\n", "", raw, flags=re.MULTILINE))
+    assert store.get_map(map_record["id"])["outcome"] == ""
+    assert store.list_maps()[0]["outcome"] == ""
+
+    assert store.update_map(map_record["id"], {"outcome": "x" * 20000})["outcome"] == "x" * 20000
+    with pytest.raises(StoreError, match="outcome"):
+        store.update_map(map_record["id"], {"outcome": "x" * 20001})
+    with pytest.raises(StoreError, match="outcome"):
+        store.update_map(map_record["id"], {"outcome": 12})

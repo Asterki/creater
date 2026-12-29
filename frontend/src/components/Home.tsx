@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { ArrowRight, ChevronDown, CircleHelp, LoaderCircle, Plus, Settings } from "lucide-react";
 import { api, errorMessage } from "../api";
 import { deriveTitle, formatDate } from "../lib/format";
+import { MAP_TEMPLATES, applyTemplate } from "../lib/templates";
 import type { Theme } from "../theme";
 import type { MapStatus, MapSummary, OpenQuestion } from "../types";
 import { NodeTypeIcon } from "./NodeTypeIcon";
@@ -94,6 +95,7 @@ export function Home({
   const [seed, setSeed] = useState("");
   const [status, setStatus] = useState<MapStatus>("shaping");
   const [tags, setTags] = useState("");
+  const [templateId, setTemplateId] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -162,6 +164,7 @@ export function Home({
       setSeed("");
       setStatus("shaping");
       setTags("");
+      setTemplateId("");
       setOptionsOpen(false);
       onOpenMap(created.id);
     } catch (error) {
@@ -261,6 +264,30 @@ export function Home({
               </div>
               {optionsOpen && (
                 <div className="composer-options" id="composer-options">
+                  <label className="field">
+                    <span className="field-label">Template</span>
+                    <select
+                      value={templateId}
+                      onChange={(event) => {
+                        const nextId = event.target.value;
+                        setTemplateId(nextId);
+                        const template =
+                          MAP_TEMPLATES.find((item) => item.id === nextId) ?? null;
+                        const next = applyTemplate(template, { title, seed, tags, status });
+                        setTitle(next.title);
+                        setSeed(next.seed);
+                        setTags(next.tags);
+                        setStatus(next.status);
+                      }}
+                    >
+                      <option value="">None</option>
+                      {MAP_TEMPLATES.map((template) => (
+                        <option key={template.id} value={template.id}>
+                          {template.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <label className="field">
                     <span className="field-label">Working title</span>
                     <input
