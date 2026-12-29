@@ -1,0 +1,13 @@
+services:
+  creater:
+    build: .
+    image: creater:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      CREATER_DATA: /data
+      CREATER_PORT: "8000"
+    ports:
+      - "${CREATER_HOST_PORT:-8770}:8000"
+    volumes:
+      - "${CREATER_DATA_DIR:-./data}:/data"

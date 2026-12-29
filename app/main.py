@@ -34,6 +34,8 @@ class MCPBearerMiddleware(BaseHTTPMiddleware):
         if self.token and (request.url.path == "/mcp" or request.url.path.startswith("/mcp/")):
             if request.headers.get("authorization") != f"Bearer {self.token}":
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
+        if request.scope.get("path") == "/mcp":
+            request.scope["path"] = "/mcp/"
         return await call_next(request)
 
 
