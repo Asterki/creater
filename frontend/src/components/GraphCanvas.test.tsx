@@ -82,6 +82,41 @@ describe("GraphCanvas node cards", () => {
     expect(x2).toBeLessThan(190);
     expect(x2).toBeGreaterThan(150);
   });
+
+  it("trims vertical parent arrows to the measured child card height", async () => {
+    const originalWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+    const originalHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+      configurable: true,
+      get() {
+        return this.classList?.contains("node-card") ? 220 : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get() {
+        if (!this.classList?.contains("node-card")) return 0;
+        return this.getAttribute("aria-label")?.includes("Child") ? 200 : 160;
+      },
+    });
+    try {
+      renderGraph([
+        node("n-root", { type: "idea", title: "Root idea", pos: [0, 0] }),
+        node("n-child", { title: "Child", parent: "n-root", pos: [0, 300] }),
+      ]);
+      await waitFor(() => {
+        const line = document.querySelector("line.edge-parent")!;
+        const y2 = parseFloat(line.getAttribute("y2") ?? "0");
+        expect(y2).toBeLessThan(205);
+        expect(y2).toBeGreaterThan(180);
+      });
+    } finally {
+      if (originalWidth) Object.defineProperty(HTMLElement.prototype, "offsetWidth", originalWidth);
+      else delete (HTMLElement.prototype as { offsetWidth?: unknown }).offsetWidth;
+      if (originalHeight) Object.defineProperty(HTMLElement.prototype, "offsetHeight", originalHeight);
+      else delete (HTMLElement.prototype as { offsetHeight?: unknown }).offsetHeight;
+    }
+  });
 });
 
 describe("GraphCanvas link mode", () => {

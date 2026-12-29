@@ -2,6 +2,7 @@ import {
   PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -72,15 +73,22 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
-function arrowEndpoint(from: Point, to: Point, target: NodeSummary): Point {
+function arrowEndpoint(
+  from: Point,
+  to: Point,
+  target: NodeSummary,
+  size?: { width: number; height: number },
+): Point {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const length = Math.hypot(dx, dy);
   if (length < 0.5) return to;
   const ux = dx / length;
   const uy = dy / length;
-  const halfW = (isMainIdea(target) ? ROOT_NODE_WIDTH : NODE_WIDTH) / 2 + 6;
-  const halfH = (isMainIdea(target) ? ROOT_NODE_HEIGHT : NODE_HEIGHT) / 2 + 6;
+  const width = size?.width ?? (isMainIdea(target) ? ROOT_NODE_WIDTH : NODE_WIDTH);
+  const height = size?.height ?? (isMainIdea(target) ? ROOT_NODE_HEIGHT : NODE_HEIGHT);
+  const halfW = width / 2 + 6;
+  const halfH = height / 2 + 6;
   const tx = Math.abs(ux) > 1e-6 ? halfW / Math.abs(ux) : Number.POSITIVE_INFINITY;
   const ty = Math.abs(uy) > 1e-6 ? halfH / Math.abs(uy) : Number.POSITIVE_INFINITY;
   const distance = Math.min(Math.min(tx, ty), length);
@@ -112,6 +120,11 @@ export function GraphCanvas({
   const [transform, setTransformState] = useState<Transform>({ x: 0, y: 0, k: 1 });
   const transformRef = useRef<Transform>({ x: 0, y: 0, k: 1 });
   const [idleOffsets, setIdleOffsets] = useState<Record<string, Point>>({});
+  const [cardSizes, setCardSizes] = useState<Record<string, { width: number; height: number }>>(
+    {},
+  );
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const cardSizesRef = useRef<Record<string, { width: number; height: number }>>({});
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef<DragState | null>(null);
   const physicsRef = useRef<GraphSimulation | null>(null);
@@ -244,6 +257,38 @@ export function GraphCanvas({
   );
 
   const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+
+  const measureCards = useCallback(() => {
+    const previous = cardSizesRef.current;
+    const next: Record<string, { width: number; height: number }> = {};
+    let changed = false;
+    for (const node of visibleNodes) {
+      const element = cardRefs.current[node.id];
+      if (!element || element.offsetWidth <= 0 || element.offsetHeight <= 0) continue;
+      const size = { width: element.offsetWidth, height: element.offsetHeight };
+      next[node.id] = size;
+      const old = previous[node.id];
+      if (!old || old.width !== size.width || old.height !== size.height) changed = true;
+    }
+    if (Object.keys(previous).length !== Object.keys(next).length) changed = true;
+    if (!changed) return;
+    cardSizesRef.current = next;
+    setCardSizes(next);
+  }, [visibleNodes]);
+
+  useLayoutEffect(() => {
+    measureCards();
+  }, [measureCards]);
+
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => measureCards());
+    for (const node of visibleNodes) {
+      const element = cardRefs.current[node.id];
+      if (element) observer.observe(element);
+    }
+    return () => observer.disconnect();
+  }, [measureCards, visibleNodes]);
 
   const parentEdges = useMemo(
     () =>
@@ -695,7 +740,9 @@ export function GraphCanvas({
             const to = positions[edge.target];
             if (!from || !to) return null;
             const targetNode = nodeById.get(edge.target);
-            const end = targetNode ? arrowEndpoint(from, to, targetNode) : to;
+            const end = targetNode
+              ? arrowEndpoint(from, to, targetNode, cardSizes[edge.target])
+              : to;
             const dim = isDimmed(edge.source) && isDimmed(edge.target);
             return (
               <line
@@ -759,6 +806,9 @@ export function GraphCanvas({
           return (
             <div
               key={node.id}
+              ref={(element) => {
+                cardRefs.current[node.id] = element;
+              }}
               className={[
                 "node-card",
                 `type-${node.type}`,
