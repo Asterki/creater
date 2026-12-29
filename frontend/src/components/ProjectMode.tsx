@@ -9,7 +9,14 @@ import {
 } from "lucide-react";
 import { api, errorMessage } from "../api";
 import type { Theme } from "../theme";
-import { MAP_STATUSES, type MapRecord, type MapStatus, type NodeRecord } from "../types";
+import {
+  LINK_RELS,
+  MAP_STATUSES,
+  type LinkRel,
+  type MapRecord,
+  type MapStatus,
+  type NodeRecord,
+} from "../types";
 import { ConfirmDialog } from "./Dialog";
 import { GraphCanvas } from "./GraphCanvas";
 import { NoteEditorPage } from "./NoteEditorPage";
@@ -46,6 +53,8 @@ export function ProjectMode({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [nodeDetail, setNodeDetail] = useState<NodeRecord | null>(null);
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
+  const [linkSourceId, setLinkSourceId] = useState<string | null>(null);
+  const [pendingLink, setPendingLink] = useState<{ from: string; to: string } | null>(null);
   const [graveyard, setGraveyard] = useState(false);
   const [bannerVisible, setBannerVisible] = useState(showSeedBanner);
   const [confirmExit, setConfirmExit] = useState(false);
@@ -141,6 +150,8 @@ export function ProjectMode({
   const selectNode = useCallback((id: string | null) => {
     setNodeDetail(null);
     setSelectedId(id);
+    setLinkSourceId(null);
+    setPendingLink(null);
   }, []);
 
   function confirmLeave() {
@@ -177,6 +188,40 @@ export function ProjectMode({
     ? mapData.nodes.filter((node) => node.status === "rejected").length
     : 0;
   const packageEnabled = mapData?.status === "committed";
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (pendingLink) {
+        setPendingLink(null);
+      } else if (linkSourceId) {
+        setLinkSourceId(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pendingLink, linkSourceId]);
+
+  function handleLinkTarget(targetId: string) {
+    if (!linkSourceId) return;
+    if (targetId === linkSourceId) {
+      showToast("A node cannot link to itself.", "error");
+      return;
+    }
+    setPendingLink({ from: linkSourceId, to: targetId });
+    setLinkSourceId(null);
+  }
+
+  async function handleCreateLink(rel: LinkRel) {
+    if (!pendingLink) return;
+    try {
+      await api.linkNodes(pendingLink.from, pendingLink.to, rel);
+      setPendingLink(null);
+      refresh();
+    } catch (error) {
+      showToast(`Could not add link: ${errorMessage(error)}`, "error");
+    }
+  }
 
   return (
     <div className="project-mode">
@@ -273,6 +318,9 @@ export function ProjectMode({
               graveyard={graveyard}
               onSelect={selectNode}
               onError={(message) => showToast(message, "error")}
+              linkSourceId={linkSourceId}
+              onLinkTarget={handleLinkTarget}
+              onCancelLink={() => setLinkSourceId(null)}
             />
             {mapData.nodes.length === 0 && (
               <div className="empty-map">
@@ -288,6 +336,40 @@ export function ProjectMode({
                 Everything here is in the graveyard. Toggle Graveyard to see rejected nodes.
               </div>
             )}
+            {linkSourceId && (
+              <div className="link-mode-bar" role="status">
+                <span>Choose a node to link to</span>
+                <button
+                  type="button"
+                  className="button secondary small"
+                  onClick={() => setLinkSourceId(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+            {pendingLink && (
+              <div className="link-mode-bar link-relation-bar" role="group" aria-label="Link relation">
+                <span>Link as</span>
+                {LINK_RELS.map((rel) => (
+                  <button
+                    key={rel}
+                    type="button"
+                    className="button secondary small"
+                    onClick={() => void handleCreateLink(rel)}
+                  >
+                    {rel}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="button secondary small"
+                  onClick={() => setPendingLink(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
             {selectedId && (
               <SidePanel
                 key={selectedId}
@@ -297,7 +379,10 @@ export function ProjectMode({
                 onClose={() => selectNode(null)}
                 onSelectNode={selectNode}
                 onEditNote={(nodeId) => setEditingNodeId(nodeId)}
-                onStartLink={() => undefined}
+                onStartLink={(nodeId) => {
+                  setPendingLink(null);
+                  setLinkSourceId(nodeId);
+                }}
                 onChanged={refresh}
                 onError={(message) => showToast(message, "error")}
               />

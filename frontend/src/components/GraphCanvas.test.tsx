@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { GraphCanvas } from "./GraphCanvas";
 import type { NodeSummary } from "../types";
@@ -61,5 +61,33 @@ describe("GraphCanvas node cards", () => {
     const card = screen.getByText("What next?").closest(".node-card")!;
     expect(card).toHaveTextContent("rejected");
     expect(card.querySelector(".question-glyph")).not.toBeInTheDocument();
+  });
+});
+
+describe("GraphCanvas link mode", () => {
+  it("routes node clicks to onLinkTarget while linking", () => {
+    const onSelect = vi.fn();
+    const onLinkTarget = vi.fn();
+    render(
+      <GraphCanvas
+        nodes={[
+          node("n-root", { type: "idea", title: "Root idea" }),
+          node("n-child", { title: "Other node", parent: "n-root" }),
+        ]}
+        selectedId={null}
+        graveyard
+        onSelect={onSelect}
+        onError={vi.fn()}
+        linkSourceId="n-root"
+        onLinkTarget={onLinkTarget}
+      />,
+    );
+    const child = screen.getByText("Other node").closest(".node-card")!;
+    expect(child).toHaveClass("is-link-target");
+    expect(screen.getByText("Root idea").closest(".node-card")).toHaveClass("is-link-source");
+    fireEvent.pointerDown(child, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(child, { pointerId: 1, clientX: 10, clientY: 10 });
+    expect(onLinkTarget).toHaveBeenCalledWith("n-child");
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });

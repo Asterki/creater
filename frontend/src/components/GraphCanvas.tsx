@@ -18,6 +18,9 @@ interface GraphCanvasProps {
   graveyard: boolean;
   onSelect: (nodeId: string | null) => void;
   onError: (message: string) => void;
+  linkSourceId?: string | null;
+  onLinkTarget?: (nodeId: string) => void;
+  onCancelLink?: () => void;
 }
 
 interface Transform {
@@ -62,7 +65,16 @@ function hashSign(value: string): number {
   return hash % 2 === 0 ? 1 : -1;
 }
 
-export function GraphCanvas({ nodes, selectedId, graveyard, onSelect, onError }: GraphCanvasProps) {
+export function GraphCanvas({
+  nodes,
+  selectedId,
+  graveyard,
+  onSelect,
+  onError,
+  linkSourceId = null,
+  onLinkTarget,
+  onCancelLink,
+}: GraphCanvasProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [pending, setPending] = useState<Record<string, Point>>({});
@@ -296,7 +308,10 @@ export function GraphCanvas({ nodes, selectedId, graveyard, onSelect, onError }:
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-    if (!pan.moved) onSelect(null);
+    if (!pan.moved) {
+      if (linkSourceId && onCancelLink) onCancelLink();
+      else onSelect(null);
+    }
   };
 
   const handleNodePointerDown = (
@@ -351,7 +366,11 @@ export function GraphCanvas({ nodes, selectedId, graveyard, onSelect, onError }:
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     if (!drag.moved) {
-      onSelect(nodeId);
+      if (linkSourceId && onLinkTarget) {
+        if (nodeId !== linkSourceId) onLinkTarget(nodeId);
+      } else {
+        onSelect(nodeId);
+      }
       return;
     }
     const finalPoint = {
@@ -472,6 +491,8 @@ export function GraphCanvas({ nodes, selectedId, graveyard, onSelect, onError }:
                 `type-${node.type}`,
                 `status-${node.status}`,
                 node.parent === null && node.type === "idea" ? "is-center" : "",
+                linkSourceId === node.id ? "is-link-source" : "",
+                linkSourceId && linkSourceId !== node.id ? "is-link-target" : "",
                 node.draft ? "is-draft" : "",
                 node.id === selectedId ? "is-selected" : "",
                 isRejected ? "is-rejected" : "",
@@ -497,7 +518,11 @@ export function GraphCanvas({ nodes, selectedId, graveyard, onSelect, onError }:
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
-                  onSelect(node.id);
+                  if (linkSourceId && onLinkTarget) {
+                    if (node.id !== linkSourceId) onLinkTarget(node.id);
+                  } else {
+                    onSelect(node.id);
+                  }
                 }
               }}
             >
