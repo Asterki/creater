@@ -1,0 +1,138 @@
+import json
+from typing import Annotated, Any
+
+from pydantic import Field
+from mcp.server.fastmcp import FastMCP
+
+from .store import Store, StoreError
+
+
+def build_mcp(store: Store) -> FastMCP:
+    server = FastMCP("Creater", stateless_http=True, streamable_http_path="/")
+
+    def result(operation):
+        try:
+            value = operation()
+        except StoreError as exc:
+            value = {"error": str(exc)}
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+    @server.tool()
+    def list_maps() -> list[dict[str, Any]]:
+        """List all maps and their node counts."""
+        return result(store.list_maps)
+
+    @server.tool()
+    def get_map(map_id: str) -> dict[str, Any]:
+        """Return map metadata, node summaries, and edges."""
+        return result(lambda: store.get_map(map_id))
+
+    @server.tool()
+    def get_node(node_id: str) -> dict[str, Any]:
+        """Return a node including its markdown body."""
+        return result(lambda: store.get_node(node_id))
+
+    @server.tool()
+    def get_subtree(node_id: str, depth: int | None = None) -> dict[str, Any]:
+        """Return a node and its tree descendants."""
+        return result(lambda: store.get_subtree(node_id, depth))
+
+    @server.tool()
+    def search_nodes(query: str, map_id: str | None = None) -> list[dict[str, Any]]:
+        """Search node titles and markdown bodies."""
+        return result(lambda: store.search_nodes(query, map_id))
+
+    @server.tool()
+    def get_graveyard(map_id: str) -> list[dict[str, Any]]:
+        """List rejected nodes and their reasons."""
+        return result(lambda: store.get_graveyard(map_id))
+
+    @server.tool()
+    def create_map(title: str, seed: str) -> dict[str, Any]:
+        """Create a shaping map from a title and seed paragraph."""
+        return result(lambda: store.create_map(title, seed))
+
+    @server.tool()
+    def add_node(
+        map_id: str,
+        type: str,
+        title: str,
+        body: str = "",
+        parent: str | None = None,
+        edges: list[dict[str, str]] | None = None,
+        draft: bool = True,
+    ) -> dict[str, Any]:
+        """Add a draft node to a map."""
+        return result(lambda: store.add_node(map_id, type, title, body, parent, edges, draft))
+
+    @server.tool()
+    def update_node(
+        node_id: str,
+        title: str | None = None,
+        body: str | None = None,
+        type: str | None = None,
+        status: str | None = None,
+        pos: list[float] | None = None,
+        rejected_reason: str | None = None,
+        draft: bool | None = None,
+    ) -> dict[str, Any]:
+        """Partially update a node."""
+        changes = {
+            key: value
+            for key, value in {
+                "title": title,
+                "body": body,
+                "type": type,
+                "status": status,
+                "pos": pos,
+                "rejected_reason": rejected_reason,
+                "draft": draft,
+            }.items()
+            if value is not None
+        }
+        return result(lambda: store.update_node(node_id, changes))
+
+    @server.tool()
+    def set_status(node_id: str, status: str, reason: str | None = None) -> dict[str, Any]:
+        """Set node status, providing a reason when rejecting it."""
+        return result(lambda: store.set_status(node_id, status, reason))
+
+    @server.tool()
+    def answer_question(node_id: str, answer: str) -> dict[str, Any]:
+        """Append an answer and mark a question answered."""
+        return result(lambda: store.answer_question(node_id, answer))
+
+    @server.tool()
+    def link_nodes(
+        from_id: Annotated[str, Field(alias="from")],
+        to: str,
+        rel: str,
+    ) -> dict[str, Any]:
+        """Create a directed cross-link."""
+        return result(lambda: store.link_nodes(from_id, to, rel))
+
+    @server.tool()
+    def unlink_nodes(
+        from_id: Annotated[str, Field(alias="from")],
+        to: str,
+        rel: str,
+    ) -> dict[str, Any]:
+        """Remove a directed cross-link."""
+        return result(lambda: store.unlink_nodes(from_id, to, rel))
+
+    @server.tool()
+    def move_node(node_id: str, new_parent: str) -> dict[str, Any]:
+        """Reparent a node, rejecting cycles."""
+        return result(lambda: store.move_node(node_id, new_parent))
+
+    @server.tool()
+    def delete_node(node_id: str) -> dict[str, str]:
+        """Delete a childless node."""
+        return result(lambda: store.delete_node(node_id))
+
+    @server.tool()
+    def set_map_status(map_id: str, status: str) -> dict[str, Any]:
+        """Set map status."""
+        return result(lambda: store.set_map_status(map_id, status))
+
+    return server

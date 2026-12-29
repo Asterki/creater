@@ -1,0 +1,573 @@
+from __future__ import annotations
+
+import re
+import secrets
+import string
+import tempfile
+import threading
+import unicodedata
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable
+
+import frontmatter
+import yaml
+
+from .git_layer import GitLayer
+
+
+MAP_STATUSES = {"shaping", "parked", "committed", "archived"}
+NODE_TYPES = {"idea", "concept", "question", "decision", "evidence", "branch", "brief", "project"}
+NODE_STATUSES = {"active", "answered", "parked", "rejected", "committed"}
+LINK_RELS = {"leads-to", "depends-on", "blocks", "supports", "answers", "source-of"}
+BASE36 = string.digits + string.ascii_lowercase
+
+MAP_KEYS = ("id", "title", "status", "created", "updated", "tags")
+NODE_KEYS = (
+    "id",
+    "map",
+    "type",
+    "status",
+    "title",
+    "parent",
+    "edges",
+    "draft",
+    "created",
+    "updated",
+    "pos",
+    "answered_at",
+    "rejected_reason",
+)
+
+
+class StoreError(ValueError):
+    pass
+
+
+class NotFound(StoreError):
+    pass
+
+
+def now() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def slugify(title: str) -> str:
+    normalized = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-z0-9]+", "-", normalized.lower()).strip("-")
+    if not slug:
+        raise StoreError("title must contain at least one letter or number")
+    return slug
+
+
+def _ordered(metadata: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+    return {key: metadata[key] for key in keys}
+
+
+def _render(metadata: dict[str, Any], body: str, keys: tuple[str, ...]) -> str:
+    header = yaml.safe_dump(
+        _ordered(metadata, keys),
+        allow_unicode=True,
+        sort_keys=False,
+        default_flow_style=False,
+        width=1000,
+    )
+    return f"---\n{header}---\n\n{body}"
+
+
+def _read(path: Path) -> tuple[dict[str, Any], str]:
+    try:
+        post = frontmatter.loads(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as exc:
+        raise StoreError(f"cannot read {path.name}: {exc}") from exc
+    return dict(post.metadata), post.content
+
+
+def _atomic_write(path: Path, contents: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="", dir=path.parent, prefix=f".{path.name}.", delete=False
+        ) as handle:
+            temporary = handle.name
+            handle.write(contents)
+            handle.flush()
+        Path(temporary).replace(path)
+    finally:
+        if temporary is not None:
+            Path(temporary).unlink(missing_ok=True)
+
+
+def _summary(node: dict[str, Any]) -> dict[str, Any]:
+    return {key: node[key] for key in ("id", "map", "type", "status", "title", "parent", "edges", "draft", "pos")}
+
+
+class Store:
+    def __init__(
+        self,
+        data_dir: str | Path,
+        *,
+        git: GitLayer | None = None,
+        event_callback: Callable[[str, dict[str, str]], None] | None = None,
+    ) -> None:
+        self.root = Path(data_dir).expanduser().resolve()
+        self.maps_dir = self.root / "maps"
+        self.maps_dir.mkdir(parents=True, exist_ok=True)
+        self.git = git or GitLayer(self.root)
+        self.event_callback = event_callback
+        self._lock = threading.RLock()
+
+    def _emit(self, name: str, **data: str) -> None:
+        if self.event_callback:
+            self.event_callback(name, data)
+
+    def _map_path(self, map_id: str) -> Path:
+        if not isinstance(map_id, str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", map_id):
+            raise NotFound(f"map not found: {map_id}")
+        path = self.maps_dir / map_id / "map.md"
+        if not path.is_file():
+            raise NotFound(f"map not found: {map_id}")
+        return path
+
+    def _read_map(self, map_id: str) -> tuple[dict[str, Any], str]:
+        metadata, body = _read(self._map_path(map_id))
+        if metadata.get("id") != map_id:
+            raise StoreError(f"map id mismatch in {map_id}/map.md")
+        if not isinstance(metadata.get("status"), str) or metadata["status"] not in MAP_STATUSES:
+            raise StoreError(f"invalid map status: {metadata.get('status')}")
+        return metadata, body
+
+    def _read_nodes(self, map_id: str) -> list[dict[str, Any]]:
+        directory = self.maps_dir / map_id / "nodes"
+        if not directory.exists():
+            return []
+        nodes: list[dict[str, Any]] = []
+        for path in sorted(directory.glob("n-*.md")):
+            metadata, body = _read(path)
+            node = {key: metadata.get(key) for key in NODE_KEYS}
+            node["body"] = body
+            if node["id"] != path.stem or node["map"] != map_id:
+                raise StoreError(f"node identity mismatch in {path}")
+            nodes.append(node)
+        return nodes
+
+    def _write_map(self, metadata: dict[str, Any], body: str) -> None:
+        _atomic_write(
+            self.maps_dir / metadata["id"] / "map.md",
+            _render(metadata, body, MAP_KEYS),
+        )
+
+    def _write_node(self, node: dict[str, Any]) -> None:
+        _atomic_write(
+            self.maps_dir / node["map"] / "nodes" / f"{node['id']}.md",
+            _render(node, node["body"], NODE_KEYS),
+        )
+
+    def _touch_map(self, map_id: str) -> None:
+        metadata, body = self._read_map(map_id)
+        metadata["updated"] = now()
+        self._write_map(metadata, body)
+
+    def _record(self, verb: str, identifier: str, node_type: str = "map") -> None:
+        self.git.schedule(verb, identifier, node_type)
+
+    def _validate_node(self, node: dict[str, Any]) -> None:
+        if not isinstance(node.get("type"), str) or node["type"] not in NODE_TYPES:
+            raise StoreError(f"invalid node type: {node.get('type')}")
+        if not isinstance(node.get("status"), str) or node["status"] not in NODE_STATUSES:
+            raise StoreError(f"invalid node status: {node.get('status')}")
+        if not isinstance(node.get("title"), str) or not node["title"].strip():
+            raise StoreError("node title must not be empty")
+        if not isinstance(node.get("draft"), bool):
+            raise StoreError("draft must be a boolean")
+        if node.get("parent") is not None and not isinstance(node.get("parent"), str):
+            raise StoreError("parent must be a node id or null")
+        if node["status"] == "rejected" and not (isinstance(node.get("rejected_reason"), str) and node["rejected_reason"].strip()):
+            raise StoreError("rejected nodes require a rejected_reason")
+        pos = node.get("pos")
+        if pos is not None and (
+            not isinstance(pos, list)
+            or len(pos) != 2
+            or any(not isinstance(value, (int, float)) or isinstance(value, bool) for value in pos)
+        ):
+            raise StoreError("pos must be a two-number array or null")
+        edges = node.get("edges")
+        if not isinstance(edges, list):
+            raise StoreError("edges must be a list")
+        seen: set[tuple[str, str]] = set()
+        for edge in edges:
+            if not isinstance(edge, dict) or set(edge) != {"to", "rel"}:
+                raise StoreError("each edge must contain only to and rel")
+            if not isinstance(edge["to"], str) or not isinstance(edge["rel"], str):
+                raise StoreError("edge to and rel values must be strings")
+            if edge["rel"] not in LINK_RELS:
+                raise StoreError(f"invalid link relation: {edge['rel']}")
+            pair = (edge["to"], edge["rel"])
+            if pair in seen:
+                raise StoreError(f"duplicate link: {pair[0]} ({pair[1]})")
+            seen.add(pair)
+
+    def _validate_graph(self, map_id: str, nodes: list[dict[str, Any]]) -> None:
+        by_id = {node["id"]: node for node in nodes}
+        if len(by_id) != len(nodes):
+            raise StoreError("duplicate node id")
+        if not nodes:
+            return  # A newly-created map may receive its center as the next operation.
+        roots = [node for node in nodes if node.get("parent") is None]
+        centers = [node for node in roots if node.get("type") == "idea"]
+        if len(centers) != 1 or len(roots) != 1:
+            raise StoreError("a map must have exactly one parentless center node of type idea")
+        for node in nodes:
+            self._validate_node(node)
+            if node.get("map") != map_id:
+                raise StoreError("all nodes and links must belong to the same map")
+            parent = node.get("parent")
+            if node.get("type") == "idea" and parent is not None:
+                raise StoreError("the center idea cannot have a parent")
+            if parent is not None and parent not in by_id:
+                raise StoreError(f"unknown parent node: {parent}")
+            if parent == node["id"]:
+                raise StoreError("a node cannot be its own parent")
+            for edge in node["edges"]:
+                if edge["to"] == node["id"]:
+                    raise StoreError("a node cannot link to itself")
+                if edge["to"] not in by_id:
+                    raise StoreError(f"link target must exist in the same map: {edge['to']}")
+        colors: dict[str, int] = {}
+
+        def visit(node_id: str) -> None:
+            color = colors.get(node_id, 0)
+            if color == 1:
+                raise StoreError("parent relationship would create a cycle")
+            if color == 2:
+                return
+            colors[node_id] = 1
+            parent = by_id[node_id].get("parent")
+            if parent is not None:
+                visit(parent)
+            colors[node_id] = 2
+
+        for node_id in by_id:
+            visit(node_id)
+
+    def _map_record(self, map_id: str, metadata: dict[str, Any], body: str, nodes: list[dict[str, Any]]) -> dict[str, Any]:
+        seed = body.partition("## Seed\n\n")[2]
+        if seed.endswith("\n"):
+            seed = seed[:-1]
+        return {**metadata, "seed": seed, "nodes": [_summary(node) for node in nodes]}
+
+    def list_maps(self) -> list[dict[str, Any]]:
+        with self._lock:
+            result = []
+            for path in sorted(self.maps_dir.iterdir()):
+                if not path.is_dir() or not (path / "map.md").is_file():
+                    continue
+                metadata, _ = self._read_map(path.name)
+                nodes = self._read_nodes(path.name)
+                result.append({**metadata, "node_count": len(nodes)})
+            return result
+
+    def get_map(self, map_id: str) -> dict[str, Any]:
+        with self._lock:
+            metadata, body = self._read_map(map_id)
+            nodes = self._read_nodes(map_id)
+            self._validate_graph(map_id, nodes)
+            return self._map_record(map_id, metadata, body, nodes)
+
+    def create_map(self, title: str, seed: str) -> dict[str, Any]:
+        if not isinstance(title, str) or not title.strip():
+            raise StoreError("map title must not be empty")
+        if not isinstance(seed, str):
+            raise StoreError("seed must be a string")
+        with self._lock:
+            base = slugify(title.strip())
+            map_id = base
+            suffix = 2
+            while (self.maps_dir / map_id).exists():
+                map_id = f"{base}-{suffix}"
+                suffix += 1
+            timestamp = now()
+            metadata = {
+                "id": map_id,
+                "title": title.strip(),
+                "status": "shaping",
+                "created": timestamp,
+                "updated": timestamp,
+                "tags": [],
+            }
+            body = f"## Seed\n\n{seed}\n"
+            self._write_map(metadata, body)
+            (self.maps_dir / map_id / "nodes").mkdir(parents=True, exist_ok=True)
+            self._record("create", map_id)
+            self._emit("map_changed", map_id=map_id)
+            return self._map_record(map_id, metadata, body, [])
+
+    def _get_node_and_map(self, node_id: str) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any], str]:
+        if not isinstance(node_id, str) or not re.fullmatch(r"n-[0-9a-z]{6}", node_id):
+            raise NotFound(f"node not found: {node_id}")
+        for directory in self.maps_dir.iterdir():
+            if directory.is_dir() and (directory / "map.md").is_file():
+                node_path = directory / "nodes" / f"{node_id}.md"
+                if node_path.is_file():
+                    node_meta, body = _read(node_path)
+                    node = {key: node_meta.get(key) for key in NODE_KEYS}
+                    node["body"] = body
+                    metadata, map_body = self._read_map(directory.name)
+                    nodes = self._read_nodes(directory.name)
+                    return node, nodes, metadata, map_body
+        raise NotFound(f"node not found: {node_id}")
+
+    def get_node(self, node_id: str) -> dict[str, Any]:
+        with self._lock:
+            node, nodes, _, _ = self._get_node_and_map(node_id)
+            self._validate_graph(node["map"], nodes)
+            return node
+
+    def _new_node_id(self, nodes: list[dict[str, Any]]) -> str:
+        known = {node["id"] for node in nodes}
+        known.update(path.stem for path in self.maps_dir.glob("*/nodes/n-*.md"))
+        while True:
+            value = secrets.randbelow(36**6)
+            chars = ""
+            for _ in range(6):
+                chars = BASE36[value % 36] + chars
+                value //= 36
+            node_id = f"n-{chars}"
+            if node_id not in known:
+                return node_id
+
+    def add_node(
+        self,
+        map_id: str,
+        node_type: str,
+        title: str,
+        body: str = "",
+        parent: str | None = None,
+        edges: list[dict[str, str]] | None = None,
+        draft: bool = True,
+    ) -> dict[str, Any]:
+        with self._lock:
+            metadata, _ = self._read_map(map_id)
+            nodes = self._read_nodes(map_id)
+            timestamp = now()
+            node = {
+                "id": self._new_node_id(nodes),
+                "map": map_id,
+                "type": node_type,
+                "status": "active",
+                "title": title,
+                "parent": parent,
+                "edges": list(edges or []),
+                "draft": draft,
+                "created": timestamp,
+                "updated": timestamp,
+                "pos": None,
+                "answered_at": None,
+                "rejected_reason": None,
+                "body": body,
+            }
+            proposed = [*nodes, node]
+            self._validate_graph(map_id, proposed)
+            self._write_node(node)
+            self._touch_map(map_id)
+            self._record("add", node["id"], node_type)
+            self._emit("node_changed", node_id=node["id"])
+            return node
+
+    def update_node(self, node_id: str, changes: dict[str, Any], *, ui_save: bool = False) -> dict[str, Any]:
+        allowed = {"title", "body", "type", "status", "pos", "rejected_reason", "draft"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise StoreError(f"unsupported node fields: {', '.join(sorted(unknown))}")
+        with self._lock:
+            node, nodes, _, _ = self._get_node_and_map(node_id)
+            updated = dict(node)
+            for key, value in changes.items():
+                if key == "body" and not isinstance(value, str):
+                    raise StoreError("body must be a string")
+                updated[key] = value
+            if ui_save:
+                updated["draft"] = False
+            updated["updated"] = now()
+            proposed = [updated if item["id"] == node_id else item for item in nodes]
+            self._validate_graph(updated["map"], proposed)
+            self._write_node(updated)
+            self._touch_map(updated["map"])
+            self._record("update", node_id, updated["type"])
+            self._emit("node_changed", node_id=node_id)
+            return updated
+
+    def set_status(self, node_id: str, status: str, reason: str | None = None) -> dict[str, Any]:
+        changes: dict[str, Any] = {"status": status}
+        if status == "rejected" and reason is not None:
+            changes["rejected_reason"] = reason
+        elif reason is not None:
+            changes["rejected_reason"] = None
+        return self.update_node(node_id, changes)
+
+    def answer_question(self, node_id: str, answer: str) -> dict[str, Any]:
+        with self._lock:
+            node = self.get_node(node_id)
+            if node["type"] != "question":
+                raise StoreError("answer_question requires a question node")
+            if not isinstance(answer, str) or not answer.strip():
+                raise StoreError("answer must not be empty")
+            body = node["body"].rstrip()
+            body = f"{body}\n\n" if body else ""
+            body += f"## Answer\n\n{answer}"
+            updated = dict(node)
+            updated.update(body=body, status="answered", answered_at=now(), updated=now())
+            _, nodes, _, _ = self._get_node_and_map(node_id)
+            proposed = [updated if item["id"] == node_id else item for item in nodes]
+            self._validate_graph(updated["map"], proposed)
+            self._write_node(updated)
+            self._touch_map(updated["map"])
+            self._record("answer", node_id, updated["type"])
+            self._emit("node_changed", node_id=node_id)
+            return updated
+
+    def _change_edges(self, from_id: str, to_id: str, rel: str, add: bool) -> dict[str, Any]:
+        with self._lock:
+            source, nodes, _, _ = self._get_node_and_map(from_id)
+            target, _, _, _ = self._get_node_and_map(to_id)
+            if source["map"] != target["map"]:
+                raise StoreError("links must stay within the same map")
+            edges = list(source["edges"])
+            edge = {"to": to_id, "rel": rel}
+            if add:
+                edges.append(edge)
+            else:
+                if edge not in edges:
+                    raise StoreError("link not found")
+                edges.remove(edge)
+            updated = dict(source, edges=edges, updated=now())
+            proposed = [updated if item["id"] == from_id else item for item in nodes]
+            self._validate_graph(source["map"], proposed)
+            self._write_node(updated)
+            self._touch_map(source["map"])
+            self._record("link" if add else "unlink", from_id, source["type"])
+            self._emit("node_changed", node_id=from_id)
+            return updated
+
+    def link_nodes(self, from_id: str, to_id: str, rel: str) -> dict[str, Any]:
+        return self._change_edges(from_id, to_id, rel, True)
+
+    def unlink_nodes(self, from_id: str, to_id: str, rel: str) -> dict[str, Any]:
+        return self._change_edges(from_id, to_id, rel, False)
+
+    def move_node(self, node_id: str, new_parent: str) -> dict[str, Any]:
+        with self._lock:
+            node, nodes, _, _ = self._get_node_and_map(node_id)
+            if node["type"] == "idea":
+                raise StoreError("the center idea cannot be moved under a parent")
+            parent, _, _, _ = self._get_node_and_map(new_parent)
+            if parent["map"] != node["map"]:
+                raise StoreError("parent must belong to the same map")
+            updated = dict(node, parent=new_parent, updated=now())
+            proposed = [updated if item["id"] == node_id else item for item in nodes]
+            self._validate_graph(node["map"], proposed)
+            self._write_node(updated)
+            self._touch_map(node["map"])
+            self._record("move", node_id, node["type"])
+            self._emit("node_changed", node_id=node_id)
+            return updated
+
+    def delete_node(self, node_id: str) -> dict[str, str]:
+        with self._lock:
+            node, nodes, _, _ = self._get_node_and_map(node_id)
+            if any(other.get("parent") == node_id for other in nodes):
+                raise StoreError("cannot delete a node that has children")
+            if node["type"] == "idea" and node["parent"] is None:
+                raise StoreError("cannot delete the center idea")
+            remaining = [other for other in nodes if other["id"] != node_id]
+            changed_sources: list[dict[str, Any]] = []
+            for other in remaining:
+                kept_edges = [edge for edge in other["edges"] if edge["to"] != node_id]
+                if len(kept_edges) != len(other["edges"]):
+                    changed = dict(other, edges=kept_edges, updated=now())
+                    changed_sources.append(changed)
+                    remaining = [changed if item["id"] == other["id"] else item for item in remaining]
+            self._validate_graph(node["map"], remaining)
+            for changed in changed_sources:
+                self._write_node(changed)
+            (self.maps_dir / node["map"] / "nodes" / f"{node_id}.md").unlink()
+            self._touch_map(node["map"])
+            self._record("delete", node_id, node["type"])
+            self._emit("node_changed", node_id=node_id)
+            for changed in changed_sources:
+                self._emit("node_changed", node_id=changed["id"])
+            return {"deleted": node_id}
+
+    def set_map_status(self, map_id: str, status: str) -> dict[str, Any]:
+        if not isinstance(status, str) or status not in MAP_STATUSES:
+            raise StoreError(f"invalid map status: {status}")
+        with self._lock:
+            metadata, body = self._read_map(map_id)
+            metadata["status"] = status
+            metadata["updated"] = now()
+            self._write_map(metadata, body)
+            self._record("set_status", map_id)
+            self._emit("map_changed", map_id=map_id)
+            return metadata
+
+    def update_map(self, map_id: str, changes: dict[str, Any]) -> dict[str, Any]:
+        allowed = {"status", "tags"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise StoreError(f"unsupported map fields: {', '.join(sorted(unknown))}")
+        with self._lock:
+            metadata, body = self._read_map(map_id)
+            if "status" in changes and (
+                not isinstance(changes["status"], str) or changes["status"] not in MAP_STATUSES
+            ):
+                raise StoreError(f"invalid map status: {changes['status']}")
+            if "tags" in changes and not isinstance(changes["tags"], list):
+                raise StoreError("tags must be a list")
+            metadata.update(changes)
+            metadata["updated"] = now()
+            self._write_map(metadata, body)
+            self._record("update", map_id)
+            self._emit("map_changed", map_id=map_id)
+            return metadata
+
+    def get_subtree(self, node_id: str, depth: int | None = None) -> dict[str, Any]:
+        with self._lock:
+            node, nodes, _, _ = self._get_node_and_map(node_id)
+            by_parent: dict[str | None, list[dict[str, Any]]] = {}
+            for item in nodes:
+                by_parent.setdefault(item["parent"], []).append(item)
+
+            def build(current: dict[str, Any], level: int) -> dict[str, Any]:
+                result = _summary(current)
+                if depth is None or level < depth:
+                    result["children"] = [
+                        build(child, level + 1)
+                        for child in by_parent.get(current["id"], [])
+                    ]
+                return result
+
+            return build(node, 0)
+
+    def search_nodes(self, query: str, map_id: str | None = None) -> list[dict[str, Any]]:
+        needle = query.casefold().strip()
+        if not needle:
+            return []
+        with self._lock:
+            map_ids = [map_id] if map_id else [item["id"] for item in self.list_maps()]
+            matches = []
+            for current_map in map_ids:
+                self._read_map(current_map)
+                for node in self._read_nodes(current_map):
+                    if needle in node["title"].casefold() or needle in node["body"].casefold():
+                        matches.append(_summary(node))
+            return matches
+
+    def get_graveyard(self, map_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            self._read_map(map_id)
+            return [
+                {**_summary(node), "rejected_reason": node["rejected_reason"]}
+                for node in self._read_nodes(map_id)
+                if node["status"] == "rejected"
+            ]

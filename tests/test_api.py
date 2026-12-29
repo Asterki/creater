@@ -1,0 +1,86 @@
+import json
+import asyncio
+
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from app.settings import Settings
+from app.store import Store
+
+
+def test_rest_routes_and_ui_save(tmp_path):
+    data = tmp_path / "rest-data"
+    store = Store(data)
+    app = create_app(Settings(data=data, port=8000, mcp_token=None), store=store)
+    with TestClient(app) as client:
+        assert client.get("/healthz").json() == {"status": "ok"}
+        created = client.post("/api/maps", json={"title": "Rest Test", "seed": "starting point"})
+        assert created.status_code == 200
+        map_id = created.json()["id"]
+        center = client.post(
+            f"/api/maps/{map_id}/nodes",
+            json={"type": "idea", "title": "Rest Test", "parent": None},
+        ).json()
+        child = client.post(
+            f"/api/maps/{map_id}/nodes",
+            json={"type": "concept", "title": "Child", "parent": center["id"]},
+        ).json()
+        assert child["draft"] is False
+        linked = client.post("/api/links", json={"from": center["id"], "to": child["id"], "rel": "supports"})
+        assert linked.status_code == 200
+        assert linked.json()["edges"] == [{"to": child["id"], "rel": "supports"}]
+        unlinked = client.request(
+            "DELETE", "/api/links", json={"from": center["id"], "to": child["id"], "rel": "supports"}
+        )
+        assert unlinked.status_code == 200
+        saved = client.patch(f"/api/nodes/{child['id']}", json={"title": "Saved"})
+        assert saved.json()["title"] == "Saved"
+        assert saved.json()["draft"] is False
+        assert client.get(f"/api/nodes/{child['id']}").json()["title"] == "Saved"
+        assert len(client.get("/api/maps").json()) == 1
+        assert client.get(f"/api/maps/{map_id}").json()["nodes"]
+        assert client.patch(f"/api/maps/{map_id}", json={"status": "parked"}).json()["status"] == "parked"
+        assert client.post(f"/api/maps/{map_id}/package").status_code == 501
+        assert client.post(f"/api/maps/{map_id}/package").json() == {"error": "not implemented until M4"}
+        assert "placeholder" in client.get("/").text
+        assert client.get("/api/nodes/n-000000").status_code == 404
+
+
+def test_sse_smoke(tmp_path):
+    data = tmp_path / "sse-data"
+    app = create_app(Settings(data=data, port=8000, mcp_token=None))
+    route = next(route for route in app.routes if getattr(route, "path", None) == "/api/events")
+
+    async def consume_one():
+        response = await route.endpoint()
+        assert response.media_type == "text/event-stream"
+        pending = asyncio.create_task(response.body_iterator.__anext__())
+        await asyncio.sleep(0)
+        app.state.events.publish("map_changed", map_id="live-event")
+        line = await asyncio.wait_for(pending, timeout=1)
+        await response.body_iterator.aclose()
+        return line
+
+    line = asyncio.run(consume_one())
+    assert line.startswith("event: map_changed\ndata: ")
+    assert json.loads(line.split("data: ", 1)[1].strip())["map_id"] == "live-event"
+
+
+def test_mcp_bearer_token_401_and_accepted_initialize(tmp_path):
+    data = tmp_path / "mcp-auth-data"
+    app = create_app(Settings(data=data, port=8000, mcp_token="secret"))
+    request = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "pytest", "version": "1"},
+        },
+    }
+    headers = {"content-type": "application/json", "accept": "application/json, text/event-stream"}
+    with TestClient(app) as client:
+        assert client.post("/mcp", json=request, headers=headers).status_code == 401
+        authorized = client.post("/mcp", json=request, headers={**headers, "authorization": "Bearer secret"})
+        assert authorized.status_code == 200
