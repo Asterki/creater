@@ -81,10 +81,14 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
 
 ## Layout
 
-- **Home:** 52px sticky top bar with the node mark, "Creater" wordmark and theme
-  toggle on the subtle surface. The workspace below is a two-column grid: a
-  sticky "New idea" panel on the left and the maps list on the right, capped at
-  1180px. Mobile (<= 920px) stacks the columns.
+- **Home:** 52px sticky top bar with the node mark, "Creater" wordmark, Settings
+  and theme toggle on the subtle surface. The workspace is a centered single
+  column on the dot-grid canvas: a large two-line "What are we creating
+  today?" heading, a root-node idea composer with connector ports and optional
+  title disclosure, seed prompt pills, then the maps list as graph-glyph rows.
+  On wide screens a decorative idea-type constellation floats behind the hero
+  with a slow dash/drift motion (hidden below 1280px and reduced-motion safe).
+  Mobile keeps the same centered column with tighter spacing.
 - **Project mode:** 52px top bar (back, map title, status select, Graveyard,
   Package, theme toggle); full-bleed graph canvas below; 420px right side panel
   for node details; dialogs overlay the canvas.

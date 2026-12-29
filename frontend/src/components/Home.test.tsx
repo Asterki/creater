@@ -56,6 +56,23 @@ describe("Home map creation", () => {
     expect(screen.getByLabelText("Working title")).toBeInTheDocument();
   });
 
+  it("starts from a seed prompt that fills the idea field", async () => {
+    renderHome();
+    await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole("button", { name: "A question I can't shake" }));
+    expect(screen.getByLabelText("Idea")).toHaveValue("A question I can't shake");
+  });
+
+  it("shows a decorative map constellation behind the hero", async () => {
+    renderHome();
+    await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
+
+    const constellation = document.querySelector(".hero-constellation");
+    expect(constellation).not.toBeNull();
+    expect(constellation).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("accepts a title alone, a seed alone, and rejects both empty", async () => {
     const { onOpenMap } = renderHome();
     await waitFor(() => expect(api.listMaps).toHaveBeenCalled());

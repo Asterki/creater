@@ -1,10 +1,71 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { ArrowRight, ChevronDown, LoaderCircle, Plus, Settings } from "lucide-react";
 import { api, errorMessage } from "../api";
 import { deriveTitle, formatDate } from "../lib/format";
 import type { Theme } from "../theme";
 import type { MapSummary } from "../types";
+import { NodeTypeIcon } from "./NodeTypeIcon";
 import { ThemeToggle } from "./ThemeToggle";
+
+const SEED_PROMPTS = [
+  "A question I can't shake",
+  "A tool I wish existed",
+  "Something I keep noticing",
+];
+
+const GLYPH_LAYOUTS = [
+  [
+    { x: 8, y: 17, type: "idea" },
+    { x: 21, y: 8, type: "question" },
+    { x: 36, y: 14, type: "evidence" },
+    { x: 27, y: 25, type: "branch" },
+  ],
+  [
+    { x: 9, y: 10, type: "idea" },
+    { x: 24, y: 16, type: "decision" },
+    { x: 36, y: 24, type: "question" },
+    { x: 15, y: 26, type: "branch" },
+  ],
+  [
+    { x: 10, y: 23, type: "idea" },
+    { x: 19, y: 9, type: "evidence" },
+    { x: 34, y: 12, type: "branch" },
+    { x: 35, y: 26, type: "question" },
+  ],
+];
+
+function hashString(value: string): number {
+  let hash = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = (hash * 31 + value.charCodeAt(index)) | 0;
+  }
+  return Math.abs(hash);
+}
+
+function MapGlyph({ seed }: { seed: string }) {
+  const points = GLYPH_LAYOUTS[hashString(seed) % GLYPH_LAYOUTS.length];
+  return (
+    <span className="map-glyph" aria-hidden="true">
+      <svg viewBox="0 0 44 32">
+        <path
+          className="map-glyph-line"
+          d={`M${points[0].x} ${points[0].y} L${points[1].x} ${points[1].y} L${points[2].x} ${points[2].y} M${points[0].x} ${points[0].y} L${points[3].x} ${points[3].y}`}
+        />
+        {points.map((point, index) => (
+          <rect
+            key={index}
+            className={`map-glyph-node map-glyph-${point.type}`}
+            x={point.x - 3}
+            y={point.y - 2.5}
+            width="6"
+            height="5"
+            rx="1.5"
+          />
+        ))}
+      </svg>
+    </span>
+  );
+}
 
 interface HomeProps {
   eventTick: number;
@@ -23,6 +84,7 @@ export function Home({ eventTick, onOpenMap, onOpenSettings, theme, onToggleThem
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [titleOpen, setTitleOpen] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -89,16 +151,45 @@ export function Home({ eventTick, onOpenMap, onOpenSettings, theme, onToggleThem
 
       <main className="home-workspace">
         <section className="home-hero" aria-labelledby="new-idea-heading">
+          <div className="hero-constellation" aria-hidden="true">
+            <svg
+              className="hero-constellation-lines"
+              viewBox="0 0 1000 420"
+              preserveAspectRatio="none"
+            >
+              <path d="M 146 112 C 250 126, 328 168, 398 198" />
+              <path d="M 846 94 C 742 124, 668 160, 604 194" />
+              <path d="M 170 348 C 276 318, 340 288, 402 252" />
+              <path d="M 858 344 C 748 316, 680 286, 600 252" />
+            </svg>
+            <span className="orbit-node orbit-node-question">
+              <NodeTypeIcon type="question" size={13} />
+              Question
+            </span>
+            <span className="orbit-node orbit-node-evidence">
+              <NodeTypeIcon type="evidence" size={13} />
+              Evidence
+            </span>
+            <span className="orbit-node orbit-node-decision">
+              <NodeTypeIcon type="decision" size={13} />
+              Decision
+            </span>
+            <span className="orbit-node orbit-node-branch">
+              <NodeTypeIcon type="branch" size={13} />
+              Branch
+            </span>
+          </div>
           <h2 id="new-idea-heading" className="home-hero-title">
-            What are we creating today?
+            <span>What are we</span> <span>creating today?</span>
           </h2>
           <form onSubmit={handleSubmit} className="new-idea-form">
             <div className="idea-composer">
               <textarea
+                ref={textareaRef}
                 aria-label="Idea"
                 value={seed}
                 onChange={(event) => setSeed(event.target.value)}
-                placeholder="Describe an idea or paste a paragraph…"
+                placeholder="Start with a sentence, a question, a half-formed thought…"
                 rows={3}
               />
               <div className="idea-composer-bar">
@@ -136,6 +227,21 @@ export function Home({ eventTick, onOpenMap, onOpenSettings, theme, onToggleThem
               </p>
             )}
           </form>
+          <div className="seed-prompts">
+            {SEED_PROMPTS.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                className="seed-prompt"
+                onClick={() => {
+                  setSeed(prompt);
+                  textareaRef.current?.focus();
+                }}
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
         </section>
 
         <section className="maps-panel" aria-labelledby="maps-heading">
@@ -169,6 +275,7 @@ export function Home({ eventTick, onOpenMap, onOpenSettings, theme, onToggleThem
               {sortedMaps.map((map) => (
                 <li key={map.id}>
                   <button className="map-row" onClick={() => onOpenMap(map.id)}>
+                    <MapGlyph seed={`${map.id}:${map.title}`} />
                     <div className="map-row-main">
                       <span className="map-row-title">{map.title}</span>
                       <span className="map-row-meta">
