@@ -11,6 +11,16 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from .events import EventHub
+from .hermes import (
+    HermesError,
+    HermesUnavailable,
+    ensure_session,
+    messages as hermes_messages,
+    options as hermes_options,
+    resolve_approval,
+    stream_chat,
+    validate_options,
+)
 from .mcp_server import build_mcp
 from .settings import Settings
 from .store import NotFound, Store, StoreError
@@ -131,6 +141,91 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
                 yield f"event: {event.name}\ndata: {json.dumps(event.data, separators=(',', ':'))}\n\n"
 
         return StreamingResponse(event_stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/hermes/options")
+    async def hermes_options_route():
+        try:
+            return await hermes_options(settings)
+        except HermesUnavailable as exc:
+            return {"available": False, "reason": str(exc)}
+        except HermesError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=exc.status_code)
+
+    @app.post("/api/maps/{map_id}/hermes")
+    async def hermes_chat(map_id: str, payload: dict[str, Any], request: Request):
+        map_data = store.get_map(map_id)
+        message = payload.get("message")
+        if not isinstance(message, str) or not message.strip():
+            return JSONResponse({"error": "message must not be empty"}, status_code=400)
+        model = payload.get("model")
+        provider = payload.get("provider")
+        reasoning = payload.get("reasoning")
+        try:
+            validate_options(model=model, provider=provider, reasoning=reasoning)
+        except HermesError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=exc.status_code)
+        try:
+            await ensure_session(settings, map_id, map_data["title"])
+        except HermesUnavailable as exc:
+            return JSONResponse({"error": str(exc)}, status_code=503)
+        except HermesError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=exc.status_code)
+
+        async def event_stream():
+            upstream = stream_chat(
+                settings,
+                map_id,
+                message,
+                model=model,
+                provider=provider,
+                reasoning=reasoning,
+            )
+            try:
+                async for event in upstream:
+                    if await request.is_disconnected():
+                        break
+                    yield f"data: {json.dumps(event, ensure_ascii=False, separators=(',', ':'))}\n\n"
+            except HermesError as exc:
+                yield f"data: {json.dumps({'type': 'error', 'message': str(exc)}, ensure_ascii=False)}\n\n"
+            finally:
+                await upstream.aclose()
+
+        return StreamingResponse(
+            event_stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @app.get("/api/maps/{map_id}/hermes/messages")
+    async def hermes_messages_route(map_id: str):
+        store.get_map(map_id)
+        try:
+            rows = await hermes_messages(settings, map_id)
+        except HermesUnavailable as exc:
+            return JSONResponse({"error": str(exc)}, status_code=503)
+        except HermesError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=exc.status_code)
+        return {"messages": rows}
+
+    @app.post("/api/hermes/approval")
+    async def hermes_approval(payload: dict[str, Any]):
+        run_id = payload.get("run_id")
+        choice = payload.get("choice")
+        request_id = payload.get("request_id")
+        if not isinstance(run_id, str) or not isinstance(choice, str):
+            return JSONResponse({"error": "run_id and choice are required"}, status_code=400)
+        try:
+            await resolve_approval(
+                settings,
+                run_id=run_id,
+                request_id=request_id if isinstance(request_id, str) else None,
+                choice=choice,
+            )
+        except HermesUnavailable as exc:
+            return JSONResponse({"error": str(exc)}, status_code=503)
+        except HermesError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=exc.status_code)
+        return {"ok": True}
 
     @app.post("/api/maps/{map_id}/package")
     async def package_map(map_id: str):
