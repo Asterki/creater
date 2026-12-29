@@ -162,6 +162,29 @@ def _node_from_metadata(metadata: dict[str, Any], body: str) -> dict[str, Any]:
     return node
 
 
+def _clone_node(
+    node: dict[str, Any],
+    map_id: str,
+    node_id: str,
+    id_map: dict[str, str],
+    timestamp: str,
+) -> dict[str, Any]:
+    parent = node.get("parent")
+    pos = node.get("pos")
+    cloned = dict(node)
+    cloned.update(
+        id=node_id,
+        map=map_id,
+        parent=id_map[parent] if parent is not None else None,
+        edges=[{"to": id_map[edge["to"]], "rel": edge["rel"]} for edge in node["edges"]],
+        created=timestamp,
+        updated=timestamp,
+        pos=list(pos) if isinstance(pos, list) else None,
+        tags=list(node["tags"]),
+    )
+    return cloned
+
+
 def _summary(node: dict[str, Any]) -> dict[str, Any]:
     summary = {
         key: node[key]
@@ -713,6 +736,15 @@ class Store:
                 "contradictions": contradictions,
             }
 
+    def _allocate_map_id(self, title: str) -> str:
+        base = slugify(title.strip())
+        map_id = base
+        suffix = 2
+        while (self.maps_dir / map_id).exists():
+            map_id = f"{base}-{suffix}"
+            suffix += 1
+        return map_id
+
     def create_map(
         self,
         title: str,
@@ -734,12 +766,7 @@ class Store:
         else:
             normalized_tags = [tag.strip() for tag in tags if tag.strip()]
         with self._lock:
-            base = slugify(title.strip())
-            map_id = base
-            suffix = 2
-            while (self.maps_dir / map_id).exists():
-                map_id = f"{base}-{suffix}"
-                suffix += 1
+            map_id = self._allocate_map_id(title)
             timestamp = now()
             metadata = {
                 "id": map_id,
@@ -756,6 +783,46 @@ class Store:
             self._record("create", map_id)
             self._emit("map_changed", map_id=map_id)
             return self._map_record(map_id, metadata, body, [])
+
+    def fork_map(self, map_id: str, title: str | None = None) -> dict[str, Any]:
+        if title is not None and (not isinstance(title, str) or not title.strip()):
+            raise StoreError("map title must not be empty")
+        with self._lock:
+            metadata, map_body = self._read_map(map_id)
+            nodes = self._read_nodes(map_id)
+            self._validate_graph(map_id, nodes)
+            fork_title = title.strip() if isinstance(title, str) else f"{metadata['title']} fork"
+            new_map_id = self._allocate_map_id(fork_title)
+            seed = map_body.partition("## Seed\n\n")[2]
+            if seed.endswith("\n"):
+                seed = seed[:-1]
+            timestamp = now()
+            tags = metadata.get("tags")
+            new_metadata = {
+                "id": new_map_id,
+                "title": fork_title,
+                "status": "shaping",
+                "created": timestamp,
+                "updated": timestamp,
+                "tags": list(tags) if isinstance(tags, list) else [],
+                "outcome": "",
+            }
+            reserved = {node["id"] for node in nodes}
+            id_map: dict[str, str] = {}
+            for node in nodes:
+                id_map[node["id"]] = self._new_node_id(nodes, reserved)
+            new_nodes = [
+                _clone_node(node, new_map_id, id_map[node["id"]], id_map, timestamp)
+                for node in nodes
+            ]
+            self._validate_graph(new_map_id, new_nodes)
+            new_body = f"## Seed\n\n{seed}\n"
+            self._write_map(new_metadata, new_body)
+            for node in new_nodes:
+                self._write_node(node)
+            self._record("create", new_map_id)
+            self._emit("map_changed", map_id=new_map_id)
+            return self._map_record(new_map_id, new_metadata, new_body, new_nodes)
 
     def _get_node_and_map(self, node_id: str) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any], str]:
         if not isinstance(node_id, str) or not re.fullmatch(r"n-[0-9a-z]{6}", node_id):
@@ -777,9 +844,11 @@ class Store:
             self._validate_graph(node["map"], nodes)
             return node
 
-    def _new_node_id(self, nodes: list[dict[str, Any]]) -> str:
+    def _new_node_id(self, nodes: list[dict[str, Any]], reserved: set[str] | None = None) -> str:
         known = {node["id"] for node in nodes}
         known.update(path.stem for path in self.maps_dir.glob("*/nodes/n-*.md"))
+        if reserved is not None:
+            known.update(reserved)
         while True:
             value = secrets.randbelow(36**6)
             chars = ""
@@ -788,6 +857,8 @@ class Store:
                 value //= 36
             node_id = f"n-{chars}"
             if node_id not in known:
+                if reserved is not None:
+                    reserved.add(node_id)
                 return node_id
 
     def add_node(

@@ -14,6 +14,7 @@ vi.mock("../api", () => ({
     patchMap: vi.fn(),
     patchNode: vi.fn(),
     packageMap: vi.fn(),
+    forkMap: vi.fn(),
     deleteNode: vi.fn(),
     answerQuestion: vi.fn(),
     addNode: vi.fn(),
@@ -166,6 +167,7 @@ describe("ProjectMode click-to-link", () => {
         mapId="map"
         eventTick={0}
         onExit={vi.fn()}
+        onOpenMap={vi.fn()}
         theme="dark"
         onToggleTheme={vi.fn()}
       />,
@@ -189,6 +191,7 @@ describe("ProjectMode click-to-link", () => {
         mapId="map"
         eventTick={0}
         onExit={vi.fn()}
+        onOpenMap={vi.fn()}
         theme="dark"
         onToggleTheme={vi.fn()}
       />,
@@ -218,6 +221,7 @@ describe("ProjectMode click-to-link", () => {
         mapId="map"
         eventTick={0}
         onExit={vi.fn()}
+        onOpenMap={vi.fn()}
         theme="dark"
         onToggleTheme={vi.fn()}
       />,
@@ -241,6 +245,7 @@ describe("ProjectMode click-to-link", () => {
         mapId="map"
         eventTick={0}
         onExit={vi.fn()}
+        onOpenMap={vi.fn()}
         theme="dark"
         onToggleTheme={vi.fn()}
       />,
@@ -270,6 +275,7 @@ describe("ProjectMode Hermes dock", () => {
         mapId="map"
         eventTick={0}
         onExit={vi.fn()}
+        onOpenMap={vi.fn()}
         theme="dark"
         onToggleTheme={vi.fn()}
       />,
@@ -290,6 +296,7 @@ describe("ProjectMode Hermes dock", () => {
         mapId="map"
         eventTick={0}
         onExit={vi.fn()}
+        onOpenMap={vi.fn()}
         theme="dark"
         onToggleTheme={vi.fn()}
       />,
@@ -319,6 +326,7 @@ describe("ProjectMode thinking moves", () => {
         mapId="map"
         eventTick={0}
         onExit={vi.fn()}
+        onOpenMap={vi.fn()}
         theme="dark"
         onToggleTheme={vi.fn()}
       />,
@@ -351,6 +359,7 @@ describe("ProjectMode thinking moves", () => {
         mapId="map"
         eventTick={0}
         onExit={vi.fn()}
+        onOpenMap={vi.fn()}
         theme="dark"
         onToggleTheme={vi.fn()}
       />,
@@ -372,6 +381,7 @@ describe("ProjectMode thinking moves", () => {
         mapId="map"
         eventTick={0}
         onExit={vi.fn()}
+        onOpenMap={vi.fn()}
         theme="dark"
         onToggleTheme={vi.fn()}
       />,
@@ -402,6 +412,7 @@ describe("ProjectMode exit guard", () => {
         mapId="map"
         eventTick={0}
         onExit={exitSpy}
+        onOpenMap={vi.fn()}
         theme="dark"
         onToggleTheme={vi.fn()}
       />,
@@ -454,6 +465,7 @@ describe("ProjectMode synthesis", () => {
         mapId="map"
         eventTick={0}
         onExit={vi.fn()}
+        onOpenMap={vi.fn()}
         theme="dark"
         onToggleTheme={vi.fn()}
       />,
@@ -477,6 +489,7 @@ describe("ProjectMode initial node selection", () => {
         eventTick={0}
         initialNodeId={initialNodeId}
         onExit={vi.fn()}
+        onOpenMap={vi.fn()}
         theme="dark"
         onToggleTheme={vi.fn()}
       />,
@@ -530,11 +543,62 @@ describe("ProjectMode initial node selection", () => {
         eventTick={1}
         initialNodeId="n-child"
         onExit={vi.fn()}
+        onOpenMap={vi.fn()}
         theme="dark"
         onToggleTheme={vi.fn()}
       />,
     );
     await waitFor(() => expect(api.getMap).toHaveBeenCalledTimes(2));
     expect(screen.getByTestId("side-panel")).toHaveAttribute("data-node-id", "n-root");
+  });
+});
+
+describe("ProjectMode fork", () => {
+  beforeEach(() => {
+    vi.mocked(api.getMap).mockReset().mockResolvedValue(structuredClone(map));
+    vi.mocked(api.getNode).mockReset().mockResolvedValue(rootRecord);
+    vi.mocked(api.forkMap).mockReset();
+  });
+
+  it("forks the map and opens the new map", async () => {
+    const onOpenMap = vi.fn();
+    vi.mocked(api.forkMap).mockResolvedValue(
+      structuredClone({ ...map, id: "map-fork", title: "Map fork" }),
+    );
+    render(
+      <ProjectMode
+        mapId="map"
+        eventTick={0}
+        onExit={vi.fn()}
+        onOpenMap={onOpenMap}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /^fork$/i }));
+    await waitFor(() => expect(api.forkMap).toHaveBeenCalledWith("map"));
+    await waitFor(() => expect(onOpenMap).toHaveBeenCalledWith("map-fork"));
+  });
+
+  it("shows a toast error and stays on fork failure", async () => {
+    const onOpenMap = vi.fn();
+    vi.mocked(api.forkMap).mockRejectedValue(new Error("disk full"));
+    render(
+      <ProjectMode
+        mapId="map"
+        eventTick={0}
+        onExit={vi.fn()}
+        onOpenMap={onOpenMap}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /^fork$/i }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/disk full/i);
+    expect(onOpenMap).not.toHaveBeenCalled();
+    expect(screen.getByText("select n-root")).toBeInTheDocument();
   });
 });

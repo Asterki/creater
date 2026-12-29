@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Bot,
   Ghost,
+  GitFork,
   Lightbulb,
   LoaderCircle,
   Package,
@@ -45,6 +46,7 @@ interface ProjectModeProps {
   initialNodeId?: string;
   eventTick: number;
   onExit: () => void;
+  onOpenMap: (mapId: string) => void;
   theme: Theme;
   onToggleTheme: () => void;
 }
@@ -59,6 +61,7 @@ export function ProjectMode({
   initialNodeId,
   eventTick,
   onExit,
+  onOpenMap,
   theme,
   onToggleTheme,
 }: ProjectModeProps) {
@@ -88,6 +91,8 @@ export function ProjectMode({
   const [thinkMenuOpen, setThinkMenuOpen] = useState(false);
   const thinkMenuRef = useRef<HTMLDivElement | null>(null);
   const [packaging, setPackaging] = useState(false);
+  const [forking, setForking] = useState(false);
+  const forkInFlightRef = useRef(false);
   const [packageResult, setPackageResult] = useState<{ path: string; text: string } | null>(null);
   const [healthOpen, setHealthOpen] = useState(false);
   const [decisionsOpen, setDecisionsOpen] = useState(false);
@@ -235,6 +240,21 @@ export function ProjectMode({
       showToast(`Could not package map: ${errorMessage(error)}`, "error");
     } finally {
       setPackaging(false);
+    }
+  }
+
+  async function handleFork() {
+    if (forkInFlightRef.current) return;
+    forkInFlightRef.current = true;
+    setForking(true);
+    try {
+      const fork = await api.forkMap(mapId);
+      onOpenMap(fork.id);
+    } catch (error) {
+      showToast(`Could not fork map: ${errorMessage(error)}`, "error");
+    } finally {
+      forkInFlightRef.current = false;
+      setForking(false);
     }
   }
 
@@ -426,6 +446,15 @@ export function ProjectMode({
           >
             {packaging ? <LoaderCircle size={15} className="spin" /> : <Package size={15} />}
             <span>Package</span>
+          </button>
+          <button
+            className="topbar-button"
+            onClick={() => void handleFork()}
+            disabled={!mapData || forking}
+            title="Fork this map"
+          >
+            {forking ? <LoaderCircle size={15} className="spin" /> : <GitFork size={15} />}
+            <span>Fork</span>
           </button>
           <div className="topbar-think" ref={thinkMenuRef}>
             <button

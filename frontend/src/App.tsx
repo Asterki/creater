@@ -57,6 +57,7 @@ export default function App() {
         initialNodeId={active.focusNodeId}
         eventTick={eventTick}
         onExit={exitMap}
+        onOpenMap={openMap}
         theme={theme}
         onToggleTheme={toggleTheme}
       />

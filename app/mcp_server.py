@@ -68,6 +68,11 @@ def build_mcp(store: Store) -> FastMCP:
         return result(lambda: store.create_map(title, seed))
 
     @server.tool()
+    def fork_map(map_id: str, title: str | None = None) -> dict[str, Any]:
+        """Fork a map with remapped node ids."""
+        return result(lambda: store.fork_map(map_id, title))
+
+    @server.tool()
     def add_node(
         map_id: str,
         type: str,

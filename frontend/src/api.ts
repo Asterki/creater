@@ -103,6 +103,11 @@ export const api = {
     request<{ path: string; text: string }>(`/api/maps/${encodeURIComponent(mapId)}/package`, {
       method: "POST",
     }),
+  forkMap: (mapId: string, title?: string) =>
+    request<MapRecord>(`/api/maps/${encodeURIComponent(mapId)}/fork`, {
+      method: "POST",
+      body: JSON.stringify(title === undefined ? {} : { title }),
+    }),
   synthesizeMap: (
     mapId: string,
     options?: { node_ids?: string[]; style?: SynthesisStyle },
