@@ -962,3 +962,178 @@ def test_search_all_across_maps_with_filters_and_literal_queries(tmp_path):
             item["id"]
             for item in client.get("/api/search", params={"q": "[unclosed"}).json()["results"]
         ] == [literal["id"]]
+
+
+def test_related_nodes_across_maps_scoring_and_exclusions(tmp_path):
+    data = tmp_path / "related-data"
+    store = Store(data)
+    app = create_app(Settings(data=data, port=8000, mcp_token=None), store=store)
+    with TestClient(app) as client:
+        solar = client.post(
+            "/api/maps", json={"title": "Solar Storage", "seed": "seed"}
+        ).json()
+        materials = client.post(
+            "/api/maps", json={"title": "Materials Lab", "seed": "seed"}
+        ).json()
+
+        def add(map_id, **payload):
+            response = client.post(f"/api/maps/{map_id}/nodes", json=payload)
+            assert response.status_code == 200
+            return response.json()
+
+        solar_root = add(solar["id"], type="idea", title="Home", parent=None)
+        source = add(
+            solar["id"],
+            type="concept",
+            title="Solar battery storage",
+            body="Grid scale storage",
+            parent=solar_root["id"],
+            tags=["energy"],
+        )
+        materials_root = add(materials["id"], type="idea", title="Workshop", parent=None)
+        candidate = add(
+            materials["id"],
+            type="concept",
+            title="Battery storage materials",
+            body="New chemistry",
+            parent=materials_root["id"],
+            tags=["labs"],
+        )
+        body_only = add(
+            materials["id"],
+            type="evidence",
+            title="Lab notes",
+            body="solar battery storage",
+            parent=materials_root["id"],
+        )
+        unrelated = add(
+            materials["id"],
+            type="concept",
+            title="Garden irrigation",
+            body="Water plants weekly",
+            parent=materials_root["id"],
+        )
+        rejected = add(
+            materials["id"],
+            type="branch",
+            title="Battery storage rejected",
+            parent=materials_root["id"],
+        )
+        rejected_patch = client.patch(
+            f"/api/nodes/{rejected['id']}",
+            json={"status": "rejected", "rejected_reason": "dead end"},
+        )
+        assert rejected_patch.status_code == 200
+        stopwords = add(
+            solar["id"],
+            type="concept",
+            title="The and with",
+            body="to be or",
+            parent=solar_root["id"],
+        )
+
+        response = client.get(f"/api/nodes/{source['id']}/related")
+        assert response.status_code == 200
+        related = response.json()["related"]
+        assert [item["id"] for item in related] == [candidate["id"], body_only["id"]]
+        assert unrelated["id"] not in {item["id"] for item in related}
+        assert rejected["id"] not in {item["id"] for item in related}
+        assert source["id"] not in {item["id"] for item in related}
+        assert related == sorted(
+            related, key=lambda item: (-item["score"], item["map_id"], item["id"])
+        )
+        assert set(related[0]) == {
+            "id", "map_id", "map_title", "title", "snippet", "score",
+        }
+        assert related[0]["score"] == 6
+        assert related[0]["map_id"] == materials["id"]
+        assert related[0]["map_title"] == "Materials Lab"
+        assert related[0]["title"] == "Battery storage materials"
+        assert related[0]["snippet"] == "New chemistry"
+        assert related[1]["score"] == 3
+
+        assert client.get(
+            f"/api/nodes/{source['id']}/related", params={"limit": 1}
+        ).json()["related"] == [related[0]]
+        assert client.get(
+            f"/api/nodes/{source['id']}/related", params={"limit": 100}
+        ).status_code == 200
+        assert client.get(
+            f"/api/nodes/{source['id']}/related", params={"limit": 0}
+        ).status_code == 400
+        assert client.get(
+            f"/api/nodes/{stopwords['id']}/related"
+        ).json() == {"related": []}
+        assert client.get("/api/nodes/n-000000/related").status_code == 404
+
+    async def check_mcp():
+        server = build_mcp(store)
+        async with create_connected_server_and_client_session(server._mcp_server) as mcp_client:
+            names = {tool.name for tool in (await mcp_client.list_tools()).tools}
+            assert "related_nodes" in names
+            related_mcp = json.loads(
+                (
+                    await mcp_client.call_tool(
+                        "related_nodes", {"node_id": source["id"], "limit": 1}
+                    )
+                ).content[0].text
+            )
+            assert [item["id"] for item in related_mcp] == [candidate["id"]]
+            missing_mcp = json.loads(
+                (await mcp_client.call_tool("related_nodes", {"node_id": "n-000000"})).content[0].text
+            )
+            assert "error" in missing_mcp
+
+    asyncio.run(check_mcp())
+    store.git.flush()
+
+
+def test_related_nodes_handles_unicode_regex_and_stopword_only(tmp_path):
+    data = tmp_path / "related-unicode"
+    app = create_app(Settings(data=data, port=8000, mcp_token=None), store=Store(data))
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/maps", json={"title": "Energie", "seed": "seed"}
+        ).json()
+
+        def add(**payload):
+            response = client.post(f"/api/maps/{created['id']}/nodes", json=payload)
+            assert response.status_code == 200
+            return response.json()
+
+        root = add(type="idea", title="Centre", parent=None)
+        source = add(
+            type="concept",
+            title="Énergie solaire",
+            body=".* [unclosed (regex",
+            parent=root["id"],
+            tags=["Über"],
+        )
+        accented = add(
+            type="concept",
+            title="ÉNERGIE partagée",
+            body="Réseau",
+            parent=root["id"],
+        )
+        regex_match = add(
+            type="evidence",
+            title="Unclosed regex notes",
+            body="Über test",
+            parent=root["id"],
+        )
+        stopwords = add(
+            type="concept",
+            title="This that with",
+            body="from the same",
+            parent=root["id"],
+        )
+
+        response = client.get(f"/api/nodes/{source['id']}/related")
+        assert response.status_code == 200
+        related = response.json()["related"]
+        assert [item["id"] for item in related] == [regex_match["id"], accented["id"]]
+        assert related[0]["score"] == 7
+        assert related[1]["score"] == 3
+        assert client.get(
+            f"/api/nodes/{stopwords['id']}/related"
+        ).json() == {"related": []}

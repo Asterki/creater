@@ -50,7 +50,7 @@ interface ProjectModeProps {
   initialNodeId?: string;
   eventTick: number;
   onExit: () => void;
-  onOpenMap: (mapId: string) => void;
+  onOpenMap: (mapId: string, focusNodeId?: string) => void;
   theme: Theme;
   onToggleTheme: () => void;
 }
@@ -213,6 +213,17 @@ export function ProjectMode({
     setLinkSourceId(null);
     setPendingLink(null);
   }, []);
+
+  const handleOpenRelated = useCallback(
+    (targetMapId: string, targetNodeId: string) => {
+      if (targetMapId === mapId) {
+        selectNode(targetNodeId);
+      } else {
+        onOpenMap(targetMapId, targetNodeId);
+      }
+    },
+    [mapId, onOpenMap, selectNode],
+  );
 
   useEffect(() => {
     if (!mapData || initialSelectionHandledRef.current) return;
@@ -735,6 +746,7 @@ export function ProjectMode({
                 onChanged={refresh}
                 onError={(message) => showToast(message, "error")}
                 onThinkingMove={handleThinkingMove}
+                onOpenRelated={handleOpenRelated}
               />
             )}
             {editingNodeId && nodeDetail?.id === editingNodeId && (

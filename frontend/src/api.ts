@@ -15,6 +15,7 @@ import type {
   NodeSummary,
   NodeType,
   OpenQuestion,
+  RelatedNode,
   SearchResult,
   SnapshotDiff,
   SynthesisResult,
@@ -153,6 +154,16 @@ export const api = {
       body: JSON.stringify(options ?? {}),
     }),
   getNode: (nodeId: string) => request<NodeRecord>(`/api/nodes/${encodeURIComponent(nodeId)}`),
+  relatedNodes: async (nodeId: string, limit?: number) => {
+    const params = new URLSearchParams();
+    if (limit !== undefined) params.set("limit", String(limit));
+    const query = params.toString();
+    return (
+      await request<{ related: RelatedNode[] }>(
+        `/api/nodes/${encodeURIComponent(nodeId)}/related${query ? `?${query}` : ""}`,
+      )
+    ).related;
+  },
   patchNode: (nodeId: string, changes: Record<string, unknown>) =>
     request<NodeRecord>(`/api/nodes/${encodeURIComponent(nodeId)}`, {
       method: "PATCH",

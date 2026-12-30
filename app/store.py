@@ -65,6 +65,27 @@ LINK_RELS = {
 BASE36 = string.digits + string.ascii_lowercase
 MAX_NODE_TAGS = 12
 MAX_NODE_TAG_LENGTH = 32
+MAX_RELATED_LIMIT = 50
+RELATED_STOPWORDS = frozenset(
+    {
+        "the", "and", "for", "with", "that", "this", "from", "into", "are",
+        "was", "were", "has", "have", "had", "not", "but", "you", "your",
+        "our", "their", "its", "they", "them", "can", "will", "would", "could",
+        "should", "about", "over", "under", "than", "then", "when", "where",
+        "which", "who", "what", "how", "why", "also", "more", "most", "some",
+        "such", "only", "just", "very", "all", "any", "each", "both", "same",
+        "use", "used", "using", "via", "per", "off", "out", "yet",
+    }
+)
+_WORD_PATTERN = re.compile(r"[^\W_]+", re.UNICODE)
+
+
+def _tokens(text: str) -> set[str]:
+    return {
+        word
+        for word in _WORD_PATTERN.findall(text.casefold())
+        if len(word) >= 3 and word not in RELATED_STOPWORDS
+    }
 
 MAP_KEYS = ("id", "title", "status", "created", "updated", "tags", "outcome")
 MAX_OUTCOME_LENGTH = 20000
@@ -1798,6 +1819,49 @@ class Store:
             for item in matches:
                 item.pop("_updated")
             return matches
+
+    def related_nodes(self, node_id: str, limit: int = 8) -> list[dict[str, Any]]:
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+            raise StoreError("limit must be a positive integer")
+        limit = min(limit, MAX_RELATED_LIMIT)
+        with self._lock:
+            node, _, _, _ = self._get_node_and_map(node_id)
+            tags = list(node.get("tags") or [])
+            source_tokens = _tokens(
+                "\n".join([node["title"], str(node.get("body", "")), *tags])
+            )
+            if not source_tokens:
+                return []
+            related: list[dict[str, Any]] = []
+            for path in sorted(self.maps_dir.iterdir()):
+                if not path.is_dir() or not (path / "map.md").is_file():
+                    continue
+                metadata, _ = self._read_map(path.name)
+                for candidate in self._read_nodes(path.name):
+                    if candidate["id"] == node_id or candidate["status"] == "rejected":
+                        continue
+                    candidate_tags = list(candidate.get("tags") or [])
+                    title_tokens = _tokens(str(candidate["title"]))
+                    body_tokens = _tokens(
+                        "\n".join([str(candidate.get("body", "")), *candidate_tags])
+                    )
+                    score = 3 * len(source_tokens & title_tokens) + len(
+                        source_tokens & body_tokens
+                    )
+                    if score <= 0:
+                        continue
+                    related.append(
+                        {
+                            "id": candidate["id"],
+                            "map_id": path.name,
+                            "map_title": metadata["title"],
+                            "title": candidate["title"],
+                            "snippet": _summary(candidate)["snippet"],
+                            "score": score,
+                        }
+                    )
+            related.sort(key=lambda item: (-item["score"], item["map_id"], item["id"]))
+            return related[:limit]
 
     def get_graveyard(self, map_id: str) -> list[dict[str, Any]]:
         with self._lock:

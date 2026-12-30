@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   Ban,
   Check,
@@ -19,6 +19,7 @@ import {
   type NodeRecord,
   type NodeStatus,
   type NodeType,
+  type RelatedNode,
 } from "../types";
 import { MarkdownView } from "./MarkdownView";
 import { NodeTypeIcon } from "./NodeTypeIcon";
@@ -41,6 +42,7 @@ interface SidePanelProps {
   onChanged: () => void;
   onError: (message: string) => void;
   onThinkingMove: (moveId: ThinkingMoveId) => void;
+  onOpenRelated?: (mapId: string, nodeId: string) => void;
 }
 
 export function SidePanel({
@@ -54,9 +56,11 @@ export function SidePanel({
   onChanged,
   onError,
   onThinkingMove,
+  onOpenRelated,
 }: SidePanelProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [related, setRelated] = useState<RelatedNode[]>([]);
 
   const [childOpen, setChildOpen] = useState(false);
   const [childType, setChildType] = useState<NodeType>("concept");
@@ -71,6 +75,22 @@ export function SidePanel({
   const [tagsOpen, setTagsOpen] = useState(false);
   const [tagsInput, setTagsInput] = useState("");
 
+  useEffect(() => {
+    let cancelled = false;
+    setRelated([]);
+    if (!nodeId) return;
+    api
+      .relatedNodes(nodeId)
+      .then((items) => {
+        if (!cancelled) setRelated(items);
+      })
+      .catch(() => {
+        if (!cancelled) setRelated([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [nodeId]);
 
   const nodesById = useMemo(() => new Map(map.nodes.map((item) => [item.id, item])), [map.nodes]);
   const parentNode = node?.parent ? nodesById.get(node.parent) : undefined;
@@ -702,6 +722,33 @@ export function SidePanel({
               </>
             )}
           </section>
+
+          {related.length > 0 && (
+            <section className="panel-section">
+              <div className="panel-section-head">
+                <h3>Related ideas</h3>
+                <span className="section-count">{related.length}</span>
+              </div>
+              <ul className="link-list">
+                {related.map((item) => (
+                  <li key={`${item.map_id}-${item.id}`} className="link-item">
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() => onOpenRelated?.(item.map_id, item.id)}
+                      title={item.snippet || item.title}
+                    >
+                      {item.title}{" "}
+                      <span className="muted small-text">{item.map_title}</span>{" "}
+                      <span className="count-badge" title={`Score ${item.score}`}>
+                        {item.score}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
       )}
     </aside>

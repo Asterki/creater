@@ -11,6 +11,7 @@ vi.mock("../api", () => ({
     deleteNode: vi.fn(),
     unlinkNodes: vi.fn(),
     answerQuestion: vi.fn(),
+    relatedNodes: vi.fn(),
   },
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
@@ -80,6 +81,7 @@ function renderPanel(overrides: Partial<NodeRecord> = {}) {
     onChanged: vi.fn(),
     onError: vi.fn(),
     onThinkingMove: vi.fn(),
+    onOpenRelated: vi.fn(),
   };
   const current = { ...node, ...overrides };
   render(
@@ -98,6 +100,7 @@ describe("SidePanel actions", () => {
     vi.mocked(api.patchNode).mockReset().mockResolvedValue(node);
     vi.mocked(api.deleteNode).mockReset().mockResolvedValue({ deleted: node.id });
     vi.mocked(api.answerQuestion).mockReset().mockResolvedValue({ ...node, status: "answered" });
+    vi.mocked(api.relatedNodes).mockReset().mockResolvedValue([]);
   });
 
   it("uses buttons instead of selects and calls actions directly", async () => {
@@ -172,6 +175,35 @@ describe("SidePanel actions", () => {
     await waitFor(() =>
       expect(api.patchNode).toHaveBeenCalledWith("n-abc123", { tags: [] }),
     );
+  });
+
+  it("loads related ideas and opens the chosen cross-map node", async () => {
+    vi.mocked(api.relatedNodes).mockResolvedValueOnce([
+      {
+        id: "n-rel001",
+        map_id: "other-map",
+        map_title: "Materials Lab",
+        title: "Battery storage materials",
+        snippet: "New chemistry",
+        score: 6,
+      },
+    ]);
+    const handlers = renderPanel();
+    expect(await screen.findByText("Related ideas")).toBeInTheDocument();
+    await waitFor(() => expect(api.relatedNodes).toHaveBeenCalledWith("n-abc123"));
+    expect(screen.getByText("Battery storage materials")).toBeInTheDocument();
+    expect(screen.getByText("Materials Lab")).toBeInTheDocument();
+    expect(screen.getByText("6")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: /Battery storage materials.*Materials Lab.*6/i }),
+    );
+    expect(handlers.onOpenRelated).toHaveBeenCalledWith("other-map", "n-rel001");
+  });
+
+  it("hides related ideas when none are returned", async () => {
+    renderPanel();
+    await waitFor(() => expect(api.relatedNodes).toHaveBeenCalledWith("n-abc123"));
+    expect(screen.queryByText("Related ideas")).not.toBeInTheDocument();
   });
 
   it("reports draft review errors", async () => {

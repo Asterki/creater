@@ -125,6 +125,15 @@ export interface SearchResult {
   tags: string[];
 }
 
+export interface RelatedNode {
+  id: string;
+  map_id: string;
+  map_title: string;
+  title: string;
+  snippet: string;
+  score: number;
+}
+
 export interface DecisionSummary {
   id: string;
   title: string;

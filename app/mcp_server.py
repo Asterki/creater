@@ -58,6 +58,11 @@ def build_mcp(store: Store) -> FastMCP:
         )
 
     @server.tool()
+    def related_nodes(node_id: str, limit: int = 8) -> list[dict[str, Any]]:
+        """Suggest related non-rejected nodes across maps."""
+        return result(lambda: store.related_nodes(node_id, limit))
+
+    @server.tool()
     def get_graveyard(map_id: str) -> list[dict[str, Any]]:
         """List rejected nodes and their reasons."""
         return result(lambda: store.get_graveyard(map_id))

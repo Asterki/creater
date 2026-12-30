@@ -187,6 +187,10 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
     async def get_node(node_id: str):
         return store.get_node(node_id)
 
+    @app.get("/api/nodes/{node_id}/related")
+    async def related_nodes(node_id: str, limit: int = 8):
+        return {"related": store.related_nodes(node_id, limit)}
+
     @app.patch("/api/nodes/{node_id}")
     async def patch_node(node_id: str, payload: dict[str, Any]):
         content_fields = {"title", "body", "type", "status", "rejected_reason", "draft"}
