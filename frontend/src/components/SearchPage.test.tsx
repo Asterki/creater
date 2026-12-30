@@ -69,6 +69,14 @@ describe("SearchPage", () => {
     expect(onBack).toHaveBeenCalled();
   });
 
+  it("offers only searchable statuses", () => {
+    renderSearch();
+    const options = Array.from((screen.getByLabelText("Status") as HTMLSelectElement).options).map(
+      (option) => option.value,
+    );
+    expect(options).toEqual(["", "active", "answered", "parked", "committed"]);
+  });
+
   it("re-runs the search with the status filter", async () => {
     renderSearch();
     fireEvent.change(screen.getByLabelText("Search ideas"), {

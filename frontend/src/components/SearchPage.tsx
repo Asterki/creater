@@ -153,7 +153,7 @@ export function SearchPage({ onBack, onOpenResult }: SearchPageProps) {
               <span className="field-label">Status</span>
               <select value={status} onChange={(event) => setStatus(event.target.value)}>
                 <option value="">All statuses</option>
-                {NODE_STATUSES.map((option) => (
+                {NODE_STATUSES.filter((option) => option !== "rejected").map((option) => (
                   <option key={option} value={option}>
                     {capitalize(option)}
                   </option>

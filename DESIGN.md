@@ -82,19 +82,27 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
 ## Layout
 
 - **Home:** 52px sticky top bar with the node mark, "Creater" wordmark,
-  Capture, Questions, Settings and theme toggle on the subtle surface. The workspace is
-  a centered single column on the dot-grid canvas: a large two-line "What are
-  we creating today?" heading, a root-node idea composer with connector ports
-  and an options disclosure containing a **Template** select (None, Decision,
-  Research question, Project brief), optional Working title, Status, and Tags,
-  seed prompt pills, then the maps list as
-  graph-glyph rows, then a **Revisit** section only when parked maps or open
-  questions exist. Revisit lists parked map rows and up to the three oldest
-  open questions, with an **Open questions** button; parked maps appear only
-  in Revisit, not in the main Maps list. On wide screens a decorative
-  idea-type constellation floats behind the hero with a slow dash/drift
-  motion (hidden below 1280px and reduced-motion safe). Mobile keeps the same
-  centered column with tighter spacing.
+  Capture, Search, Questions, Settings and theme toggle on the subtle surface.
+  The workspace is a centered single column on the dot-grid canvas: a large
+  two-line "What are we creating today?" heading, a root-node idea composer with
+  connector ports and an options disclosure containing a **Template** select
+  (None, Decision, Research question, Project brief), optional Working title,
+  Status, and Tags, seed prompt pills, then the maps list as
+  graph-glyph rows, then a **Rediscover** panel when a pair or revisit rows
+  exist (pair cards with **Open left** / **Open right**, revisit rows, and a
+  **Shuffle** button that reloads with a new seed), then a **Revisit** section
+  only when parked maps or open questions exist. Revisit lists parked map rows
+  and up to the three oldest open questions, with an **Open questions** button;
+  parked maps appear only in Revisit, not in the main Maps list. On wide screens
+  a decorative idea-type constellation floats behind the hero with a slow
+  dash/drift motion (hidden below 1280px and reduced-motion safe). Mobile keeps
+  the same centered column with tighter spacing.
+- **Search page:** same shell and 52px top bar as Settings (Back, Search title),
+  with a **Search maps** heading, a debounced search input and Search button,
+  Type/Status/Tag filter selects (rejected omitted from Status; tag options come
+  from results), and question-row results showing map title, node title, snippet,
+  status badge, and type. Rows open the map at the node; the prompt reads
+  `Search across your maps.` and the empty state reads `No matches.`
 - **Questions page:** same shell and 52px top bar as Settings (Back, Questions
   title), with an **Open questions** heading, count, Refresh button, and
   question rows showing map title, title, and wrapping snippet. Rows open the
@@ -121,7 +129,9 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   quick actions, and a **Think** section offers node thinking moves as direct
   secondary buttons. A compact tags row under the title and node id shows tag
   labels or `None`; **Edit tags** swaps in a comma-separated input with Save
-  and Cancel.
+  and Cancel. A **Related ideas** section renders below links only when scored
+  cross-map matches exist, listing title, map title, and score badge; selecting
+  one opens that map at the node.
 - **Theme toggle:** 32px bordered icon button, same height and radius as other
   top-bar controls.
 - **Inputs and selects:** 1px border, raised fill, accent focus ring; labels
@@ -183,6 +193,11 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   Escape, Cancel, or the scrim closes it, focus starts in the idea field, and
   `Ctrl/Cmd+Shift+K` opens it from the landing page or project mode unless focus
   is in an input, textarea, select, or editable field.
+- **Rediscover panel:** sits below Maps and above Revisit, shown only when a
+  pair or revisit rows are returned. The pair shows two node cards (map title,
+  title, snippet) with **Open left** / **Open right**; revisit rows reuse
+  question-row styling; the **Shuffle** button in the heading reloads with a new
+  seed and disables while loading.
 - **Revisit panel:** sits below Maps and reuses map-list/question-row styling.
   Question rows show map title, question title, and snippet and open the map
   at that node; parked map rows open the map.

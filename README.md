@@ -272,3 +272,25 @@ Data persists in `CREATER_DATA_DIR` on the host (point it at the dedicated Synct
 `packages/<map-id>.md` is written there by Package. The data root is its own git repo with automatic
 commits; attach a remote later for backup. See `docs/handoff/03-architecture.md` and
 `docs/handoff/06-build-acceptance.md` for deployment and milestone details.
+
+## Search and rediscovery
+
+- **Cross-map search** — **Search** in the landing header opens the Search page.
+  Search is debounced and matches all whitespace-separated terms case-insensitively
+  against map titles, node titles, bodies, and tags; results open the map at the
+  node. Filters narrow by type, status, and tag, with tag options collected from
+  returned results. Rejected nodes are always excluded, including from the status
+  filter. Available at `GET /api/search?q=&map_id=&type=&status=&tag=` (returns
+  `{results}`) and through the MCP `search_all` tool; an empty query returns no
+  results and invalid filters fail with 400.
+- **Related ideas** — the node side panel shows a **Related ideas** section when
+  scored matches exist, with title, map title and score; selecting one opens that
+  map at the node. Matches are scored across maps and exclude the node itself and
+  rejected nodes. Available at `GET /api/nodes/{id}/related?limit=` (returns
+  `{related}`, limit 1–20, default 8) and through the MCP `related_nodes` tool.
+- **Rediscover** — when a pair or revisit rows are available, the Home page shows
+  a **Rediscover** panel below Maps: a pair of ideas (preferring distinct maps)
+  with **Open left** / **Open right**, plus a revisit queue of open questions and
+  parked maps. **Shuffle** requests a new seed and disables while loading.
+  Available at `GET /api/rediscovery?limit=&seed=` (returns `{pair, revisit}`,
+  limit 1–20, default 6) and through the MCP `rediscovery` tool.

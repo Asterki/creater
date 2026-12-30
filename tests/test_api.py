@@ -802,7 +802,8 @@ def test_capture_link_validates_url(tmp_path):
 
 def test_search_all_across_maps_with_filters_and_literal_queries(tmp_path):
     data = tmp_path / "search-data"
-    app = create_app(Settings(data=data, port=8000, mcp_token=None), store=Store(data))
+    store = Store(data)
+    app = create_app(Settings(data=data, port=8000, mcp_token=None), store=store)
     with TestClient(app) as client:
         solar = client.post(
             "/api/maps",
@@ -962,6 +963,40 @@ def test_search_all_across_maps_with_filters_and_literal_queries(tmp_path):
             item["id"]
             for item in client.get("/api/search", params={"q": "[unclosed"}).json()["results"]
         ] == [literal["id"]]
+
+    async def check_mcp():
+        server = build_mcp(store)
+        async with create_connected_server_and_client_session(server._mcp_server) as mcp_client:
+            names = {tool.name for tool in (await mcp_client.list_tools()).tools}
+            assert "search_all" in names
+            results_mcp = json.loads(
+                (
+                    await mcp_client.call_tool(
+                        "search_all",
+                        {"query": "battery", "node_type": "question", "tag": "chemistry"},
+                    )
+                ).content[0].text
+            )
+            assert [item["id"] for item in results_mcp] == [chemistry["id"]]
+            parked_mcp = json.loads(
+                (
+                    await mcp_client.call_tool(
+                        "search_all", {"query": "battery", "status": "parked"}
+                    )
+                ).content[0].text
+            )
+            assert [item["id"] for item in parked_mcp] == [parked["id"]]
+            error_mcp = json.loads(
+                (
+                    await mcp_client.call_tool(
+                        "search_all", {"query": "battery", "status": "bogus"}
+                    )
+                ).content[0].text
+            )
+            assert "error" in error_mcp
+
+    asyncio.run(check_mcp())
+    store.git.flush()
 
 
 def test_related_nodes_across_maps_scoring_and_exclusions(tmp_path):
