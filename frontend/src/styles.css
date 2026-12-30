@@ -1265,6 +1265,12 @@ select {
   color: var(--warning);
 }
 
+.outline-toggle.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
 .count-badge {
   display: inline-flex;
   align-items: center;
@@ -1298,6 +1304,95 @@ select {
   overflow: hidden;
 }
 
+/* ---------- Map outline ---------- */
+
+.map-outline {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: var(--space-md);
+  background: var(--canvas-subtle);
+}
+
+.outline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.outline-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.outline-row:hover {
+  background: var(--surface-variant);
+}
+
+.outline-row.is-selected {
+  background: var(--accent-soft);
+}
+
+.outline-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--on-surface);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+.outline-type-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--primary);
+}
+
+.outline-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outline-child-count {
+  flex: 0 0 auto;
+  color: var(--on-surface-faint);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.outline-collapse {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 4px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--on-surface-muted);
+}
+
+.outline-collapse:hover {
+  background: var(--surface-variant);
+  color: var(--on-surface);
+}
+
 /* ---------- Graph canvas ---------- */
 
 .graph-viewport {
@@ -1314,6 +1409,11 @@ select {
 
 .graph-viewport.is-panning {
   cursor: grabbing;
+}
+
+.graph-viewport:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
 .graph-world {
@@ -1526,6 +1626,29 @@ select {
 
 .node-badges svg {
   color: var(--primary);
+}
+
+.node-collapse-button {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  color: var(--on-surface-muted);
+  box-shadow: var(--shadow-sm);
+}
+
+.node-collapse-button:hover {
+  background: var(--surface-variant);
+  color: var(--on-surface);
 }
 
 .node-card.status-answered {

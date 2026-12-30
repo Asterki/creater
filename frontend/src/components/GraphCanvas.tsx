@@ -7,7 +7,16 @@ import {
   useRef,
   useState,
 } from "react";
-import { Flag, LayoutGrid, Minus, Plus, Scan, Star } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Flag,
+  LayoutGrid,
+  Minus,
+  Plus,
+  Scan,
+  Star,
+} from "lucide-react";
 import { api, errorMessage } from "../api";
 import {
   NODE_COLLISION_RADIUS,
@@ -26,6 +35,7 @@ import {
 import { computeRadialLayout } from "../lib/layout";
 import { ensureNodeVisible, visibleViewportRect } from "../lib/viewport";
 import type { NodeIcon, NodeSummary, NodeType, Point } from "../types";
+import { hiddenDescendantIds } from "./MapOutline";
 import { NodeTypeIcon, StatusGlyph } from "./NodeTypeIcon";
 
 const ICON_TO_TYPE: Record<
@@ -56,7 +66,18 @@ interface GraphCanvasProps {
   onLinkTarget?: (nodeId: string) => void;
   onCancelLink?: () => void;
   panelInset?: number;
+  collapsedIds?: Set<string>;
+  onToggleCollapse?: (nodeId: string) => void;
+  onToggleSelect?: (nodeId: string) => void;
 }
+
+const EMPTY_COLLAPSED = new Set<string>();
+const ARROW_DIRECTIONS: Record<string, readonly [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
 
 interface Transform {
   x: number;
@@ -131,6 +152,9 @@ export function GraphCanvas({
   onLinkTarget,
   onCancelLink,
   panelInset = 0,
+  collapsedIds = EMPTY_COLLAPSED,
+  onToggleCollapse,
+  onToggleSelect,
 }: GraphCanvasProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -245,9 +269,26 @@ export function GraphCanvas({
   const positionsRef = useRef(positions);
   positionsRef.current = positions;
 
+  const hiddenIds = useMemo(
+    () => hiddenDescendantIds(nodes, collapsedIds),
+    [nodes, collapsedIds],
+  );
+
+  const parentIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const node of nodes) {
+      if (node.parent) ids.add(node.parent);
+    }
+    return ids;
+  }, [nodes]);
+
   const visibleNodes = useMemo(
-    () => nodes.filter((node) => graveyard || node.status !== "rejected"),
-    [nodes, graveyard],
+    () =>
+      nodes.filter(
+        (node) =>
+          (graveyard || node.status !== "rejected") && !hiddenIds.has(node.id),
+      ),
+    [nodes, graveyard, hiddenIds],
   );
 
   useEffect(() => {
@@ -268,6 +309,26 @@ export function GraphCanvas({
       if (idleRef.current === simulation) idleRef.current = null;
     };
   }, [basePositions, dragging, visibleNodes]);
+
+  const selectInDirection = (fromId: string | null, dirX: number, dirY: number) => {
+    if (!fromId) return;
+    const from = basePositionsRef.current[fromId];
+    if (!from) return;
+    let best: { id: string; score: number } | null = null;
+    for (const node of visibleNodes) {
+      if (node.id === fromId) continue;
+      const to = basePositionsRef.current[node.id];
+      if (!to) continue;
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const forward = dx * dirX + dy * dirY;
+      if (forward <= 0) continue;
+      const perp = Math.abs(dx * dirY - dy * dirX);
+      const score = Math.hypot(dx, dy) + perp;
+      if (!best || score < best.score) best = { id: node.id, score };
+    }
+    if (best) onSelect(best.id);
+  };
 
   const visibleById = useMemo(
     () => new Map(visibleNodes.map((node) => [node.id, node])),
@@ -716,6 +777,28 @@ export function GraphCanvas({
     <div
       ref={viewportRef}
       className={`graph-viewport${panning ? " is-panning" : ""}`}
+      tabIndex={0}
+      aria-label="Graph canvas"
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        const direction = ARROW_DIRECTIONS[event.key];
+        if (direction) {
+          event.preventDefault();
+          selectInDirection(selectedId, direction[0], direction[1]);
+          return;
+        }
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          if (!selectedId) return;
+          if (linkSourceId && onLinkTarget) {
+            onLinkTarget(selectedId);
+          } else if (event.key === " " && onToggleSelect) {
+            onToggleSelect(selectedId);
+          } else {
+            onSelect(selectedId);
+          }
+        }
+      }}
       onPointerDown={handleViewportPointerDown}
       onPointerMove={handleViewportPointerMove}
       onPointerUp={handleViewportPointerUp}
@@ -858,10 +941,20 @@ export function GraphCanvas({
               onFocus={() => setHoveredId(node.id)}
               onBlur={() => setHoveredId((current) => (current === node.id ? null : current))}
               onKeyDown={(event) => {
+                const direction = ARROW_DIRECTIONS[event.key];
+                if (direction) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  selectInDirection(node.id, direction[0], direction[1]);
+                  return;
+                }
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
+                  event.stopPropagation();
                   if (linkSourceId && onLinkTarget) {
                     onLinkTarget(node.id);
+                  } else if (event.key === " " && onToggleSelect) {
+                    onToggleSelect(node.id);
                   } else {
                     onSelect(node.id);
                   }
@@ -877,6 +970,29 @@ export function GraphCanvas({
                   {node.draft && <span className="draft-chip">draft</span>}
                 </span>
               </div>
+              {parentIds.has(node.id) && onToggleCollapse && (
+                <button
+                  type="button"
+                  className="node-collapse-button"
+                  aria-label={
+                    collapsedIds.has(node.id) ? "Expand branch" : "Collapse branch"
+                  }
+                  aria-expanded={!collapsedIds.has(node.id)}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onPointerUp={(event) => event.stopPropagation()}
+                  onKeyDown={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onToggleCollapse(node.id);
+                  }}
+                >
+                  {collapsedIds.has(node.id) ? (
+                    <ChevronRight size={14} aria-hidden="true" />
+                  ) : (
+                    <ChevronDown size={14} aria-hidden="true" />
+                  )}
+                </button>
+              )}
               <div className="node-title">{node.title}</div>
               {node.snippet && <div className="node-snippet">{node.snippet}</div>}
               {node.status !== "active" && (

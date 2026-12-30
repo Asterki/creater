@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { GraphCanvas } from "./GraphCanvas";
@@ -178,6 +178,121 @@ describe("GraphCanvas link mode", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 });
+
+describe("GraphCanvas collapse", () => {
+  it("hides descendants of collapsed nodes and toggles collapse from the node chevron", () => {
+    const onSelect = vi.fn();
+    const onToggleCollapse = vi.fn();
+    render(
+      <GraphCanvas
+        nodes={[
+          node("n-root", { type: "idea", title: "Root", pos: [0, 0] }),
+          node("n-child", { title: "Child", parent: "n-root", pos: [300, 0] }),
+          node("n-grand", { title: "Grand", parent: "n-child", pos: [600, 0] }),
+        ]}
+        selectedId={null}
+        graveyard
+        onSelect={onSelect}
+        onError={vi.fn()}
+        collapsedIds={new Set(["n-child"])}
+        onToggleCollapse={onToggleCollapse}
+      />,
+    );
+
+    expect(screen.getByText("Root")).toBeInTheDocument();
+    expect(screen.getByText("Child")).toBeInTheDocument();
+    expect(screen.queryByText("Grand")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand branch" }));
+    expect(onToggleCollapse).toHaveBeenCalledWith("n-child");
+    expect(onSelect).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse branch" }));
+    expect(onToggleCollapse).toHaveBeenCalledWith("n-root");
+  });
+
+  it("hides all descendants of a collapsed parent but keeps the parent visible", () => {
+    render(
+      <GraphCanvas
+        nodes={[
+          node("n-root", { type: "idea", title: "Root", pos: [0, 0] }),
+          node("n-child", { title: "Child", parent: "n-root", pos: [300, 0] }),
+          node("n-grand", { title: "Grand", parent: "n-child", pos: [600, 0] }),
+        ]}
+        selectedId={null}
+        graveyard
+        onSelect={vi.fn()}
+        onError={vi.fn()}
+        collapsedIds={new Set(["n-root"])}
+        onToggleCollapse={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Root")).toBeInTheDocument();
+    expect(screen.queryByText("Child")).not.toBeInTheDocument();
+    expect(screen.queryByText("Grand")).not.toBeInTheDocument();
+  });
+});
+
+describe("GraphCanvas keyboard navigation", () => {
+  it("moves selection to the nearest node in the arrow direction and keeps it when none exists", () => {
+    const onSelect = vi.fn();
+    render(
+      <GraphCanvas
+        nodes={[
+          node("n-left", { title: "Left", pos: [-300, 0] }),
+          node("n-root", { type: "idea", title: "Root", pos: [0, 0] }),
+          node("n-right", { title: "Right", parent: "n-root", pos: [300, 0] }),
+          node("n-far", { title: "Far", parent: "n-root", pos: [600, 0] }),
+          node("n-up", { title: "Up", parent: "n-root", pos: [0, -300] }),
+        ]}
+        selectedId="n-root"
+        graveyard
+        onSelect={onSelect}
+        onError={vi.fn()}
+      />,
+    );
+
+    const rootCard = screen.getByText("Root").closest(".node-card")!;
+    fireEvent.keyDown(rootCard, { key: "ArrowRight" });
+    expect(onSelect).toHaveBeenCalledWith("n-right");
+
+    onSelect.mockClear();
+    fireEvent.keyDown(screen.getByText("Right").closest(".node-card")!, { key: "ArrowRight" });
+    expect(onSelect).toHaveBeenCalledWith("n-far");
+
+    onSelect.mockClear();
+    const farCard = screen.getByText("Far").closest(".node-card")!;
+    const event = createEvent.keyDown(farCard, { key: "ArrowRight" });
+    fireEvent(farCard, event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("selects the focused card with Enter or Space", () => {
+    const onSelect = vi.fn();
+    renderGraphWith(onSelect, [
+      node("n-root", { type: "idea", title: "Root", pos: [0, 0] }),
+    ]);
+    const card = screen.getByText("Root").closest(".node-card")!;
+    fireEvent.keyDown(card, { key: "Enter" });
+    fireEvent.keyDown(card, { key: " " });
+    expect(onSelect).toHaveBeenNthCalledWith(1, "n-root");
+    expect(onSelect).toHaveBeenNthCalledWith(2, "n-root");
+  });
+});
+
+function renderGraphWith(onSelect: (id: string | null) => void, nodes: NodeSummary[]) {
+  return render(
+    <GraphCanvas
+      nodes={nodes}
+      selectedId={null}
+      graveyard
+      onSelect={onSelect}
+      onError={vi.fn()}
+    />,
+  );
+}
 
 describe("GraphCanvas focus and persistence", () => {
   afterEach(() => {

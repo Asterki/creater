@@ -7,6 +7,7 @@ import {
   GitFork,
   History,
   Lightbulb,
+  ListTree,
   LoaderCircle,
   Package,
   Plus,
@@ -39,6 +40,7 @@ import { GraphCanvas } from "./GraphCanvas";
 import { HermesDock } from "./HermesDock";
 import { HistoryDialog } from "./HistoryDialog";
 import { MapHealthDialog } from "./MapHealthDialog";
+import { MapOutline, hiddenDescendantIds } from "./MapOutline";
 import { NoteEditorPage } from "./NoteEditorPage";
 import { PackageDialog } from "./PackageDialog";
 import { SidePanel } from "./SidePanel";
@@ -84,6 +86,8 @@ export function ProjectMode({
   const linkCreatingRef = useRef(false);
   const [isWideViewport, setIsWideViewport] = useState(window.innerWidth > 720);
   const [graveyard, setGraveyard] = useState(false);
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
   const [emptyFormOpen, setEmptyFormOpen] = useState(false);
   const [emptyTitle, setEmptyTitle] = useState("");
   const [emptyNote, setEmptyNote] = useState("");
@@ -214,6 +218,19 @@ export function ProjectMode({
     setPendingLink(null);
   }, []);
 
+  const toggleCollapse = useCallback((nodeId: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(nodeId)) next.delete(nodeId);
+      else next.add(nodeId);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    setCollapsedIds(new Set());
+  }, [mapId]);
+
   const handleOpenRelated = useCallback(
     (targetMapId: string, targetNodeId: string) => {
       if (targetMapId === mapId) {
@@ -234,6 +251,24 @@ export function ProjectMode({
     );
     if (target) selectNode(target.id);
   }, [mapData, initialNodeId, selectNode]);
+
+  useEffect(() => {
+    if (!mapData || !selectedId || collapsedIds.size === 0) return;
+    const hidden = hiddenDescendantIds(mapData.nodes, collapsedIds);
+    if (!hidden.has(selectedId)) return;
+    const byId = new Map(mapData.nodes.map((node) => [node.id, node]));
+    const seen = new Set<string>([selectedId]);
+    let candidate = byId.get(selectedId)?.parent ?? null;
+    while (candidate && !seen.has(candidate)) {
+      seen.add(candidate);
+      if (byId.has(candidate) && !hidden.has(candidate)) {
+        selectNode(candidate);
+        return;
+      }
+      candidate = byId.get(candidate)?.parent ?? null;
+    }
+    selectNode(null);
+  }, [mapData, selectedId, collapsedIds, selectNode]);
 
   const registerEditorFlush = useCallback(
     (flush: (() => Promise<boolean>) | null) => {
@@ -319,6 +354,46 @@ export function ProjectMode({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [pendingLink, linkSourceId]);
+
+  const shortcutBlocked = Boolean(
+    editingNodeId ||
+      healthOpen ||
+      decisionsOpen ||
+      synthesizeOpen ||
+      historyOpen ||
+      packageResult,
+  );
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key.toLowerCase() !== "o") return;
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+        if (
+          target.isContentEditable ||
+          target.getAttribute("contenteditable") === "true" ||
+          target.closest("[contenteditable='true']")
+        ) {
+          return;
+        }
+      }
+      if (
+        shortcutBlocked ||
+        document.querySelector(
+          '[role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog[open]',
+        )
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setOutlineOpen((open) => !open);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [shortcutBlocked]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -472,6 +547,16 @@ export function ProjectMode({
             {rejectedCount > 0 && <span className="count-badge">{rejectedCount}</span>}
           </button>
           <button
+            className={`topbar-button outline-toggle${outlineOpen ? " is-active" : ""}`}
+            aria-pressed={outlineOpen}
+            onClick={() => setOutlineOpen((open) => !open)}
+            disabled={!mapData}
+            title={outlineOpen ? "Show graph" : "Show outline"}
+          >
+            <ListTree size={15} />
+            <span>Outline</span>
+          </button>
+          <button
             className="topbar-button"
             onClick={() => setHealthOpen(true)}
             disabled={!mapData}
@@ -613,18 +698,30 @@ export function ProjectMode({
           </div>
         ) : mapData ? (
           <>
-            <GraphCanvas
-              key={mapId}
-              nodes={mapData.nodes}
-              selectedId={selectedId}
-              graveyard={graveyard}
-              onSelect={selectNode}
-              onError={(message) => showToast(message, "error")}
-              linkSourceId={linkSourceId}
-              onLinkTarget={handleLinkTarget}
-              onCancelLink={() => setLinkSourceId(null)}
-              panelInset={panelInset}
-            />
+            {outlineOpen ? (
+              <MapOutline
+                map={mapData}
+                selectedId={selectedId}
+                onSelect={selectNode}
+                collapsedIds={collapsedIds}
+                onToggleCollapse={toggleCollapse}
+              />
+            ) : (
+              <GraphCanvas
+                key={mapId}
+                nodes={mapData.nodes}
+                selectedId={selectedId}
+                graveyard={graveyard}
+                onSelect={selectNode}
+                onError={(message) => showToast(message, "error")}
+                linkSourceId={linkSourceId}
+                onLinkTarget={handleLinkTarget}
+                onCancelLink={() => setLinkSourceId(null)}
+                panelInset={panelInset}
+                collapsedIds={collapsedIds}
+                onToggleCollapse={toggleCollapse}
+              />
+            )}
             {mapData.nodes.length === 0 && (
               <div className="empty-map">
                 <div className="empty-map-card">

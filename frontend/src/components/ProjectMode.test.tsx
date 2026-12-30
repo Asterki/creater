@@ -638,6 +638,87 @@ describe("ProjectMode fork", () => {
   });
 });
 
+describe("ProjectMode outline and collapse", () => {
+  beforeEach(() => {
+    vi.mocked(api.getMap).mockReset().mockResolvedValue(structuredClone(map));
+    vi.mocked(api.getNode).mockReset().mockResolvedValue(rootRecord);
+  });
+
+  function renderProject() {
+    return render(
+      <ProjectMode
+        mapId="map"
+        eventTick={0}
+        onExit={vi.fn()}
+        onOpenMap={vi.fn()}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+  }
+
+  it("toggles the outline panel from the top bar and the o shortcut", async () => {
+    renderProject();
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /^outline$/i }));
+    expect(screen.getByRole("navigation", { name: /map outline/i })).toBeInTheDocument();
+    expect(screen.queryByTestId("graph-canvas")).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "o" });
+    expect(screen.getByTestId("graph-canvas")).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "o" });
+    expect(screen.getByRole("navigation", { name: /map outline/i })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "o", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "o", metaKey: true });
+    fireEvent.keyDown(window, { key: "o", altKey: true });
+    fireEvent.keyDown(screen.getByLabelText("Hermes prompt"), { key: "o" });
+    expect(screen.getByRole("navigation", { name: /map outline/i })).toBeInTheDocument();
+  });
+
+  it("moves selection to the visible ancestor when a selected node is collapsed", async () => {
+    renderProject();
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /^outline$/i }));
+
+    fireEvent.click(screen.getByText("Child").closest("button")!);
+    await waitFor(() =>
+      expect(screen.getByTestId("side-panel")).toHaveAttribute("data-node-id", "n-child"),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse branch" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("side-panel")).toHaveAttribute("data-node-id", "n-root"),
+    );
+    expect(screen.queryByText("Child")).not.toBeInTheDocument();
+  });
+
+  it("resets collapse state when the map changes", async () => {
+    vi.mocked(api.getMap)
+      .mockResolvedValueOnce(structuredClone(map))
+      .mockResolvedValue(structuredClone({ ...map, id: "map-2", title: "Map 2" }));
+    const { rerender } = renderProject();
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /^outline$/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Collapse branch" }));
+    expect(screen.queryByText("Child")).not.toBeInTheDocument();
+
+    rerender(
+      <ProjectMode
+        mapId="map-2"
+        eventTick={0}
+        onExit={vi.fn()}
+        onOpenMap={vi.fn()}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("Child")).toBeInTheDocument());
+  });
+});
+
 describe("ProjectMode undo and redo", () => {
   beforeEach(() => {
     vi.mocked(api.getMap).mockReset().mockResolvedValue(structuredClone(map));
