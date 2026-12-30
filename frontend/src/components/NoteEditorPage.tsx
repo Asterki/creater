@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ChangeEvent, FormEvent } from "react";
 import { ArrowLeft, Eye, Pencil } from "lucide-react";
 import { api, errorMessage } from "../api";
 import type { NodeRecord } from "../types";
@@ -15,8 +16,10 @@ interface NoteEditorPageProps {
 }
 
 type SaveState = "idle" | "saving" | "saved" | "error";
+type RecordingState = "idle" | "recording" | "uploading";
 
 const AUTOSAVE_DELAY_MS = 700;
+const IMAGE_EXTENSIONS = /\.(png|jpe?g|webp|gif|svg)$/i;
 
 export function NoteEditorPage({
   node,
@@ -30,11 +33,23 @@ export function NoteEditorPage({
   const [preview, setPreview] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkUrl, setLinkUrl] = useState("");
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [recording, setRecording] = useState<RecordingState>("idle");
   const latestRef = useRef({ title: node.title, body: node.body });
   latestRef.current = { title, body };
   const savedRef = useRef({ title: node.title, body: node.body });
   const timerRef = useRef<number | null>(null);
   const saveChainRef = useRef<Promise<boolean>>(Promise.resolve(true));
+  const selectionRef = useRef({ start: node.body.length, end: node.body.length });
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const mountedRef = useRef(true);
+  const voiceSupported =
+    typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+  const busy = busyAction !== null;
 
   const saveNow = useCallback((): Promise<boolean> => {
     if (timerRef.current !== null) {
@@ -131,6 +146,138 @@ export function NoteEditorPage({
     };
   }, [flushAndClose, saveNow]);
 
+  const reportError = useCallback(
+    (message: string) => {
+      setSaveState("error");
+      setSaveError(message);
+      onError(message);
+    },
+    [onError],
+  );
+
+  const insertMarkdown = useCallback((snippet: string) => {
+    const current = latestRef.current.body;
+    const start = Math.min(selectionRef.current.start, current.length);
+    const end = Math.max(start, Math.min(selectionRef.current.end, current.length));
+    const next = current.slice(0, start) + snippet + current.slice(end);
+    setBody(next);
+    latestRef.current = { ...latestRef.current, body: next };
+    const cursor = start + snippet.length;
+    selectionRef.current = { start: cursor, end: cursor };
+  }, []);
+
+  const handleBodyChange = useCallback((value: string) => {
+    setBody(value);
+    selectionRef.current = { start: value.length, end: value.length };
+  }, []);
+
+  const stopStream = useCallback(() => {
+    const stream = streamRef.current;
+    streamRef.current = null;
+    stream?.getTracks().forEach((track) => track.stop());
+  }, []);
+
+  const uploadVoice = useCallback(
+    async (blob: Blob) => {
+      setBusyAction("voice");
+      try {
+        const file = new File([blob], "voice-memo.webm", { type: "audio/webm" });
+        const attachment = await api.uploadAttachment(node.map, file);
+        insertMarkdown(`[Voice memo](${attachment.url})`);
+      } catch (error) {
+        reportError(errorMessage(error));
+      } finally {
+        if (mountedRef.current) {
+          setRecording("idle");
+          setBusyAction(null);
+        }
+      }
+    },
+    [insertMarkdown, node.map, reportError],
+  );
+
+  const startRecording = useCallback(async () => {
+    const mediaDevices = navigator.mediaDevices;
+    if (!mediaDevices?.getUserMedia) return;
+    setBusyAction("voice");
+    try {
+      const stream = await mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      const recorder = new MediaRecorder(stream);
+      chunksRef.current = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) chunksRef.current.push(event.data);
+      };
+      recorder.onstop = () => {
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        chunksRef.current = [];
+        recorderRef.current = null;
+        void uploadVoice(blob);
+      };
+      streamRef.current = stream;
+      recorderRef.current = recorder;
+      recorder.start();
+      setRecording("recording");
+    } catch (error) {
+      reportError(errorMessage(error));
+    } finally {
+      if (mountedRef.current) setBusyAction(null);
+    }
+  }, [reportError, uploadVoice]);
+
+  const stopRecording = useCallback(() => {
+    const recorder = recorderRef.current;
+    if (!recorder) return;
+    setRecording("uploading");
+    try {
+      recorder.stop();
+    } catch (error) {
+      reportError(errorMessage(error));
+      setRecording("idle");
+    }
+    stopStream();
+  }, [reportError, stopStream]);
+
+  const cancelRecording = useCallback(() => {
+    const recorder = recorderRef.current;
+    recorderRef.current = null;
+    chunksRef.current = [];
+    if (recorder) {
+      recorder.onstop = null;
+      recorder.ondataavailable = null;
+      try {
+        if (recorder.state !== "inactive") recorder.stop();
+      } catch {
+        // Recorder already stopped; just discard.
+      }
+    }
+    stopStream();
+    setRecording("idle");
+  }, [stopStream]);
+
+  useEffect(() => {
+    return () => {
+      mountedRef.current = false;
+      const recorder = recorderRef.current;
+      recorderRef.current = null;
+      if (recorder) {
+        recorder.onstop = null;
+        recorder.ondataavailable = null;
+        try {
+          if (recorder.state !== "inactive") recorder.stop();
+        } catch {
+          // Recorder already stopped.
+        }
+      }
+      const stream = streamRef.current;
+      streamRef.current = null;
+      stream?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
+
   useEffect(() => {
     return () => {
       const payload = latestRef.current;
@@ -144,6 +291,53 @@ export function NoteEditorPage({
     // Flush only on unmount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const handleAttach = useCallback(
+    async (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = "";
+      if (!file) return;
+      setBusyAction("attach");
+      try {
+        const attachment = await api.uploadAttachment(node.map, file);
+        const name = attachment.name || file.name;
+        const snippet = IMAGE_EXTENSIONS.test(name)
+          ? `![${name}](${attachment.url})`
+          : `[${name}](${attachment.url})`;
+        insertMarkdown(snippet);
+      } catch (error) {
+        reportError(errorMessage(error));
+      } finally {
+        if (mountedRef.current) setBusyAction(null);
+      }
+    },
+    [insertMarkdown, node.map, reportError],
+  );
+
+  const submitLink = useCallback(
+    async (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const requestedUrl = linkUrl.trim();
+      if (!requestedUrl) return;
+      setBusyAction("link");
+      try {
+        const metadata = await api.captureLink(requestedUrl);
+        const targetUrl = metadata.url || requestedUrl;
+        const description = metadata.description?.trim();
+        const snippet = `[${metadata.title || targetUrl}](${targetUrl})${
+          description ? `\n\n${description}` : ""
+        }`;
+        insertMarkdown(snippet);
+        setLinkUrl("");
+        setLinkOpen(false);
+      } catch (error) {
+        reportError(errorMessage(error));
+      } finally {
+        if (mountedRef.current) setBusyAction(null);
+      }
+    },
+    [insertMarkdown, linkUrl, reportError],
+  );
 
   const saveLabel =
     saveState === "saving"
@@ -215,7 +409,87 @@ export function NoteEditorPage({
               <Eye size={14} /> Preview
             </button>
           </div>
+          <div className="note-editor-actions" role="group" aria-label="Insert content">
+            <label className="button secondary small note-editor-attach">
+              Attach file
+              <input
+                type="file"
+                aria-label="Attach file"
+                className="sr-only"
+                disabled={busy}
+                onChange={(event) => void handleAttach(event)}
+              />
+            </label>
+            <button
+              type="button"
+              className="button secondary small"
+              aria-expanded={linkOpen}
+              disabled={busy}
+              onClick={() => setLinkOpen((open) => !open)}
+            >
+              Add link
+            </button>
+            {voiceSupported ? (
+              recording === "recording" ? (
+                <>
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    disabled={busy}
+                    onClick={stopRecording}
+                  >
+                    Stop
+                  </button>
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    disabled={busy}
+                    onClick={cancelRecording}
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="button secondary small"
+                  disabled={busy || recording !== "idle"}
+                  onClick={() => void startRecording()}
+                >
+                  Voice memo
+                </button>
+              )
+            ) : (
+              <>
+                <button type="button" className="button secondary small" disabled>
+                  Voice memo
+                </button>
+                <span className="note-editor-hint">
+                  Voice memos aren&apos;t supported in this browser.
+                </span>
+              </>
+            )}
+          </div>
         </div>
+
+        {linkOpen && (
+          <form className="note-editor-link-form" onSubmit={(event) => void submitLink(event)}>
+            <input
+              aria-label="Link URL"
+              placeholder="https://…"
+              value={linkUrl}
+              disabled={busy}
+              onChange={(event) => setLinkUrl(event.target.value)}
+            />
+            <button
+              type="submit"
+              className="button secondary small"
+              disabled={busy || !linkUrl.trim()}
+            >
+              Insert link
+            </button>
+          </form>
+        )}
 
         {preview ? (
           <div className="note-editor-preview markdown-body">
@@ -225,7 +499,10 @@ export function NoteEditorPage({
           <div className="note-editor-frame">
             <MarkdownEditor
               value={body}
-              onChange={setBody}
+              onChange={handleBodyChange}
+              onSelectionChange={(start, end) => {
+                selectionRef.current = { start, end };
+              }}
               ariaLabel={`Markdown note for ${title || "node"}`}
               autoFocus
             />

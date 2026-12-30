@@ -621,3 +621,169 @@ def test_attachment_upload_download_and_limits(tmp_path):
         assert client.get(f"/api/maps/{map_id}/attachments/missing-00000000.png").status_code == 404
         assert client.get(f"/api/maps/{map_id}/attachments/not-a-stored-name.png").status_code == 404
         assert client.get(f"/api/maps/{map_id}/attachments/..%2Fmap.md").status_code == 404
+
+
+
+def _make_capture_site():
+    import threading
+    from contextlib import contextmanager
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def _send(self, status, body=b"", content_type="text/html; charset=utf-8"):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path == "/page":
+                self._send(
+                    200,
+                    b"<html><head><title>Fallback Title</title>"
+                    b'<meta property="og:title" content="OG Title">'
+                    b'<meta property="og:description" content="OG description">'
+                    b"</head><body>body</body></html>",
+                )
+            elif self.path == "/titled":
+                self._send(
+                    200,
+                    b"<html><head><title>  Plain   Title &amp; More </title>"
+                    b'<meta name="description" content="  Meta   description ">'
+                    b"</head><body></body></html>",
+                )
+            elif self.path == "/r1":
+                self.send_response(302)
+                self.send_header("Location", "/r2")
+                self.end_headers()
+            elif self.path == "/r2":
+                self.send_response(302)
+                self.send_header("Location", "/r3")
+                self.end_headers()
+            elif self.path == "/r3":
+                self.send_response(302)
+                self.send_header("Location", "/page")
+                self.end_headers()
+            elif self.path == "/loop":
+                self.send_response(302)
+                self.send_header("Location", "/loop")
+                self.end_headers()
+            elif self.path == "/non-html":
+                self._send(200, b"plain text", content_type="text/plain")
+            elif self.path == "/missing":
+                self._send(404, b"not found", content_type="text/html")
+            elif self.path == "/oversized":
+                body = b"<html><head><title>Big</title></head><body>" + b"x" * (512 * 1024 + 10)
+                self._send(200, body)
+            elif self.path == "/slow":
+                import time
+
+                time.sleep(1.0)
+                try:
+                    self._send(200, b"<html><title>Slow</title></html>")
+                except OSError:
+                    pass
+            else:
+                self._send(404, b"not found")
+
+    @contextmanager
+    def run():
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_address[1]}"
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+    return run()
+
+
+def _capture_client(tmp_path):
+    data = tmp_path / "capture-data"
+    app = create_app(Settings(data=data, port=8000, mcp_token=None))
+    return TestClient(app)
+
+
+def test_capture_link_extracts_metadata_and_fallbacks(tmp_path):
+    with _make_capture_site() as base:
+        with _capture_client(tmp_path) as client:
+            response = client.post("/api/capture/link", json={"url": f"{base}/page"})
+            assert response.status_code == 200
+            assert response.json() == {
+                "url": f"{base}/page",
+                "title": "OG Title",
+                "description": "OG description",
+            }
+
+            titled = client.post("/api/capture/link", json={"url": f"{base}/titled"})
+            assert titled.status_code == 200
+            assert titled.json()["title"] == "Plain Title & More"
+            assert titled.json()["description"] == "Meta description"
+
+            untitled = client.post("/api/capture/link", json={"url": f"{base}/non-html"})
+            assert untitled.status_code == 502
+
+
+def test_capture_link_follows_up_to_three_redirects_and_rejects_loops(tmp_path):
+    with _make_capture_site() as base:
+        with _capture_client(tmp_path) as client:
+            redirected = client.post("/api/capture/link", json={"url": f"{base}/r1"})
+            assert redirected.status_code == 200
+            assert redirected.json()["title"] == "OG Title"
+            assert redirected.json()["url"] == f"{base}/r1"
+
+            loop = client.post("/api/capture/link", json={"url": f"{base}/loop"})
+            assert loop.status_code == 502
+            assert "error" in loop.json()
+
+
+def test_capture_link_rejects_non_html_missing_and_oversized(tmp_path):
+    with _make_capture_site() as base:
+        with _capture_client(tmp_path) as client:
+            non_html = client.post("/api/capture/link", json={"url": f"{base}/non-html"})
+            assert non_html.status_code == 502
+            assert "error" in non_html.json()
+
+            missing = client.post("/api/capture/link", json={"url": f"{base}/missing"})
+            assert missing.status_code == 502
+            assert "error" in missing.json()
+
+            oversized = client.post("/api/capture/link", json={"url": f"{base}/oversized"})
+            assert oversized.status_code == 502
+            assert "error" in oversized.json()
+
+
+def test_capture_link_returns_502_on_timeout_and_connection_error(tmp_path, monkeypatch):
+    import httpx
+    import app.capture as capture
+
+    with _make_capture_site() as base:
+        monkeypatch.setattr(capture, "LINK_TIMEOUT", httpx.Timeout(0.2, connect=0.2))
+        with _capture_client(tmp_path) as client:
+            timed_out = client.post("/api/capture/link", json={"url": f"{base}/slow"})
+            assert timed_out.status_code == 502
+            assert "error" in timed_out.json()
+
+            unreachable = client.post(
+                "/api/capture/link", json={"url": "http://127.0.0.1:1/unreachable"}
+            )
+            assert unreachable.status_code == 502
+            assert "error" in unreachable.json()
+
+
+def test_capture_link_validates_url(tmp_path):
+    with _capture_client(tmp_path) as client:
+        for bad in ["", "not a url", "ftp://example.com/x", "http://", "https:///path", 123]:
+            response = client.post("/api/capture/link", json={"url": bad})
+            assert response.status_code == 400, bad
+            assert "error" in response.json()
+        missing = client.post("/api/capture/link", json={})
+        assert missing.status_code == 400
+        assert "error" in missing.json()

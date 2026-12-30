@@ -9,8 +9,10 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from .capture import CaptureError, fetch_link_metadata
 from .events import EventHub
 from .hermes import (
     HermesError,
@@ -353,6 +355,13 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
             media_type=media_type or "application/octet-stream",
             filename=attachment_display_name(stored_name),
         )
+
+    @app.post("/api/capture/link")
+    async def capture_link(payload: dict[str, Any]):
+        try:
+            return await run_in_threadpool(fetch_link_metadata, payload.get("url"))
+        except CaptureError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=exc.status_code)
 
     @app.post("/api/maps/{map_id}/package")
     async def package_map(map_id: str):

@@ -7,6 +7,7 @@ import { markdown } from "@codemirror/lang-markdown";
 interface MarkdownEditorProps {
   value: string;
   onChange: (value: string) => void;
+  onSelectionChange?: (start: number, end: number) => void;
   ariaLabel?: string;
   autoFocus?: boolean;
 }
@@ -56,6 +57,7 @@ const editorTheme = EditorView.theme({
 export function MarkdownEditor({
   value,
   onChange,
+  onSelectionChange,
   ariaLabel = "Markdown note",
   autoFocus = false,
 }: MarkdownEditorProps) {
@@ -63,6 +65,8 @@ export function MarkdownEditor({
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onSelectionChangeRef = useRef(onSelectionChange);
+  onSelectionChangeRef.current = onSelectionChange;
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -79,6 +83,10 @@ export function MarkdownEditor({
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
               onChangeRef.current(update.state.doc.toString());
+            }
+            if (update.docChanged || update.selectionSet) {
+              const range = update.state.selection.main;
+              onSelectionChangeRef.current?.(range.from, range.to);
             }
           }),
         ],

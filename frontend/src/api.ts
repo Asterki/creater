@@ -203,6 +203,11 @@ export const api = {
     ),
   attachmentUrl: (mapId: string, storedName: string) =>
     `/api/maps/${encodeURIComponent(mapId)}/attachments/${encodeURIComponent(storedName)}`,
+  captureLink: (url: string) =>
+    request<{ url: string; title: string; description: string }>("/api/capture/link", {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    }),
 };
 
 export function errorMessage(error: unknown): string {

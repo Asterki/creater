@@ -5,7 +5,7 @@ import { api } from "../api";
 import type { NodeRecord } from "../types";
 
 vi.mock("../api", () => ({
-  api: { patchNode: vi.fn() },
+  api: { patchNode: vi.fn(), uploadAttachment: vi.fn(), captureLink: vi.fn() },
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
 
@@ -44,15 +44,45 @@ const node: NodeRecord = {
   updated: "2026-12-29T00:00:00Z",
 };
 
+class FakeMediaRecorder {
+  static instances: FakeMediaRecorder[] = [];
+  state = "inactive";
+  ondataavailable: ((event: { data: Blob }) => void) | null = null;
+  onstop: (() => void) | null = null;
+
+  constructor() {
+    FakeMediaRecorder.instances.push(this);
+  }
+
+  start() {
+    this.state = "recording";
+  }
+
+  stop() {
+    this.state = "inactive";
+    this.ondataavailable?.({ data: new Blob(["audio"], { type: "audio/webm" }) });
+    this.onstop?.();
+  }
+}
+
+function setMediaDevices(value: unknown) {
+  Object.defineProperty(navigator, "mediaDevices", { value, configurable: true });
+}
+
 describe("NoteEditorPage", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.mocked(api.patchNode).mockReset();
     vi.mocked(api.patchNode).mockResolvedValue({ ...node, body: "saved" });
+    vi.mocked(api.uploadAttachment).mockReset();
+    vi.mocked(api.captureLink).mockReset();
+    FakeMediaRecorder.instances = [];
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+    setMediaDevices(undefined);
   });
 
   it("autosaves the note after a typing pause and flushes before closing", async () => {
@@ -138,5 +168,210 @@ describe("NoteEditorPage", () => {
       body: "Flushed note",
       draft: false,
     });
+  });
+
+  it("uploads an attachment and inserts markdown at the cursor then autosaves", async () => {
+    vi.mocked(api.uploadAttachment).mockResolvedValue({
+      name: "diagram.png",
+      stored_name: "diagram-abcd1234.png",
+      url: "/api/maps/map/attachments/diagram-abcd1234.png",
+      size: 4,
+    });
+    render(
+      <NoteEditorPage node={node} onClose={vi.fn()} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+
+    const note = screen.getByLabelText(/note/i);
+    fireEvent.change(note, { target: { value: "Intro\n" } });
+    const file = new File(["data"], "diagram.png", { type: "image/png" });
+    const input = screen.getByLabelText("Attach file");
+    fireEvent.change(input, { target: { files: [file] } });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(api.uploadAttachment).toHaveBeenCalledWith("map", file);
+    expect((input as HTMLInputElement).value).toBe("");
+    expect(note).toHaveValue(
+      "Intro\n![diagram.png](/api/maps/map/attachments/diagram-abcd1234.png)",
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(700);
+    });
+    expect(api.patchNode).toHaveBeenCalledWith("n-abc123", {
+      title: "Streak counter",
+      body: "Intro\n![diagram.png](/api/maps/map/attachments/diagram-abcd1234.png)",
+      draft: false,
+    });
+  });
+
+  it("uploads a non-image file as a normal markdown link", async () => {
+    vi.mocked(api.uploadAttachment).mockResolvedValue({
+      name: "notes.pdf",
+      stored_name: "notes-abcd1234.pdf",
+      url: "/api/maps/map/attachments/notes-abcd1234.pdf",
+      size: 4,
+    });
+    render(
+      <NoteEditorPage node={node} onClose={vi.fn()} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+    const note = screen.getByLabelText(/note/i);
+    fireEvent.change(note, { target: { value: "" } });
+    const file = new File(["data"], "notes.pdf", { type: "application/pdf" });
+    fireEvent.change(screen.getByLabelText("Attach file"), { target: { files: [file] } });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(note).toHaveValue("[notes.pdf](/api/maps/map/attachments/notes-abcd1234.pdf)");
+  });
+
+  it("captures a link and inserts its title and description", async () => {
+    vi.mocked(api.captureLink).mockResolvedValue({
+      url: "https://example.com/article",
+      title: "Title",
+      description: "",
+    });
+    render(
+      <NoteEditorPage node={node} onClose={vi.fn()} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+    const note = screen.getByLabelText(/note/i);
+    fireEvent.change(note, { target: { value: "" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add link" }));
+    fireEvent.change(screen.getByLabelText("Link URL"), {
+      target: { value: "https://example.com/article" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Insert link" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(api.captureLink).toHaveBeenCalledWith("https://example.com/article");
+    expect(note).toHaveValue("[Title](https://example.com/article)");
+    expect(screen.queryByLabelText("Link URL")).not.toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(700);
+    });
+    expect(api.patchNode).toHaveBeenCalledWith("n-abc123", {
+      title: "Streak counter",
+      body: "[Title](https://example.com/article)",
+      draft: false,
+    });
+  });
+
+  it("adds the link description on a following line when present", async () => {
+    vi.mocked(api.captureLink).mockResolvedValue({
+      url: "https://example.com/article",
+      title: "Title",
+      description: "A short excerpt",
+    });
+    render(
+      <NoteEditorPage node={node} onClose={vi.fn()} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+    const note = screen.getByLabelText(/note/i);
+    fireEvent.change(note, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add link" }));
+    fireEvent.change(screen.getByLabelText("Link URL"), {
+      target: { value: "https://example.com/article" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Insert link" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(note).toHaveValue("[Title](https://example.com/article)\n\nA short excerpt");
+  });
+
+  it("shows a disabled voice memo control when media recording is unsupported", () => {
+    vi.stubGlobal("MediaRecorder", undefined);
+    setMediaDevices(undefined);
+    render(
+      <NoteEditorPage node={node} onClose={vi.fn()} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+    expect(screen.getByRole("button", { name: "Voice memo" })).toBeDisabled();
+    expect(
+      screen.getByText("Voice memos aren't supported in this browser."),
+    ).toBeInTheDocument();
+  });
+
+  it("records a voice memo, uploads it on stop, and inserts a link", async () => {
+    const track = { stop: vi.fn() };
+    const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [track] });
+    vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
+    setMediaDevices({ getUserMedia });
+    vi.mocked(api.uploadAttachment).mockResolvedValue({
+      name: "voice-memo.webm",
+      stored_name: "voice-memo-abcd1234.webm",
+      url: "/api/maps/map/attachments/voice-memo-abcd1234.webm",
+      size: 5,
+    });
+    render(
+      <NoteEditorPage node={node} onClose={vi.fn()} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+    const note = screen.getByLabelText(/note/i);
+    fireEvent.change(note, { target: { value: "" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Voice memo" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(track.stop).toHaveBeenCalled();
+    expect(api.uploadAttachment).toHaveBeenCalledWith(
+      "map",
+      expect.objectContaining({ name: "voice-memo.webm" }),
+    );
+    expect(note).toHaveValue(
+      "[Voice memo](/api/maps/map/attachments/voice-memo-abcd1234.webm)",
+    );
+  });
+
+  it("cancels a voice memo without uploading", async () => {
+    const track = { stop: vi.fn() };
+    const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [track] });
+    vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
+    setMediaDevices({ getUserMedia });
+    render(
+      <NoteEditorPage node={node} onClose={vi.fn()} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+    const note = screen.getByLabelText(/note/i);
+    fireEvent.change(note, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Voice memo" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(track.stop).toHaveBeenCalled();
+    expect(api.uploadAttachment).not.toHaveBeenCalled();
+    expect(note).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Voice memo" })).toBeInTheDocument();
+  });
+
+  it("renders relative attachment images and links in preview", () => {
+    const mediaNode = {
+      ...node,
+      body: "![diagram](/api/maps/map/attachments/diagram-abcd1234.png)\n[notes](/api/maps/map/attachments/notes-abcd1234.pdf)",
+    };
+    render(
+      <NoteEditorPage node={mediaNode} onClose={vi.fn()} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /preview/i }));
+    const img = screen.getByRole("img");
+    expect(img).toHaveAttribute("src", "/api/maps/map/attachments/diagram-abcd1234.png");
+    const link = screen.getByRole("link", { name: "notes" });
+    expect(link).toHaveAttribute("href", "/api/maps/map/attachments/notes-abcd1234.pdf");
   });
 });

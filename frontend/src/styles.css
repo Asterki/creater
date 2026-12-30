@@ -2675,6 +2675,40 @@ select {
   gap: 4px;
 }
 
+.note-editor-actions,
+.note-editor-link-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.note-editor-attach {
+  cursor: pointer;
+  position: relative;
+}
+
+.note-editor-attach:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.note-editor-attach:has(input:disabled) {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.note-editor-link-form input {
+  min-width: 220px;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.note-editor-hint {
+  font-size: 11px;
+  color: var(--on-surface-faint);
+}
+
 .button.secondary.is-active {
   border-color: var(--accent);
   color: var(--accent);
