@@ -780,7 +780,18 @@ def test_capture_link_returns_502_on_timeout_and_connection_error(tmp_path, monk
 
 def test_capture_link_validates_url(tmp_path):
     with _capture_client(tmp_path) as client:
-        for bad in ["", "not a url", "ftp://example.com/x", "http://", "https:///path", 123]:
+        for bad in [
+            "",
+            "not a url",
+            "ftp://example.com/x",
+            "http://",
+            "https:///path",
+            "http://[::1",
+            "http://exa mple.com",
+            "http://example.com:99999",
+            "http://example.com:abc",
+            123,
+        ]:
             response = client.post("/api/capture/link", json={"url": bad})
             assert response.status_code == 400, bad
             assert "error" in response.json()

@@ -13,16 +13,21 @@ vi.mock("./MarkdownEditor", () => ({
   MarkdownEditor: ({
     value,
     onChange,
+    onSelectionChange,
     ariaLabel,
   }: {
     value: string;
     onChange: (value: string) => void;
+    onSelectionChange?: (start: number, end: number) => void;
     ariaLabel?: string;
   }) => (
     <textarea
       aria-label={ariaLabel}
       value={value}
       onChange={(event) => onChange(event.target.value)}
+      onSelect={(event) =>
+        onSelectionChange?.(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+      }
     />
   ),
 }));
@@ -373,5 +378,142 @@ describe("NoteEditorPage", () => {
     expect(img).toHaveAttribute("src", "/api/maps/map/attachments/diagram-abcd1234.png");
     const link = screen.getByRole("link", { name: "notes" });
     expect(link).toHaveAttribute("href", "/api/maps/map/attachments/notes-abcd1234.pdf");
+  });
+
+  it("inserts at a mid-text cursor twice in a row", async () => {
+    vi.mocked(api.uploadAttachment)
+      .mockResolvedValueOnce({
+        name: "a.png",
+        stored_name: "a-12345678.png",
+        url: "/api/maps/map/attachments/a-12345678.png",
+        size: 4,
+      })
+      .mockResolvedValueOnce({
+        name: "b.txt",
+        stored_name: "b-12345678.txt",
+        url: "/api/maps/map/attachments/b-12345678.txt",
+        size: 4,
+      });
+    render(
+      <NoteEditorPage node={node} onClose={vi.fn()} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+    const note = screen.getByLabelText(/note/i) as HTMLTextAreaElement;
+    fireEvent.change(note, { target: { value: "Hello world" } });
+    note.setSelectionRange(5, 5);
+    fireEvent.select(note);
+
+    fireEvent.change(screen.getByLabelText("Attach file"), {
+      target: { files: [new File(["a"], "a.png", { type: "image/png" })] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(note).toHaveValue("Hello![a.png](/api/maps/map/attachments/a-12345678.png) world");
+
+    fireEvent.change(screen.getByLabelText("Attach file"), {
+      target: { files: [new File(["b"], "b.txt", { type: "text/plain" })] },
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(note).toHaveValue(
+      "Hello![a.png](/api/maps/map/attachments/a-12345678.png)[b.txt](/api/maps/map/attachments/b-12345678.txt) world",
+    );
+  });
+
+  it("escapes closing brackets and newlines in link titles", async () => {
+    vi.mocked(api.captureLink).mockResolvedValue({
+      url: "https://example.com",
+      title: "A ] title\nnext",
+      description: "",
+    });
+    render(
+      <NoteEditorPage node={node} onClose={vi.fn()} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+    const note = screen.getByLabelText(/note/i);
+    fireEvent.change(note, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add link" }));
+    fireEvent.change(screen.getByLabelText("Link URL"), {
+      target: { value: "https://example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Insert link" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(note).toHaveValue("[A \\] title next](https://example.com)");
+  });
+
+  it("keeps action errors separate from note save state", async () => {
+    const onError = vi.fn();
+    vi.mocked(api.captureLink).mockRejectedValue(new Error("capture failed"));
+    render(
+      <NoteEditorPage node={node} onClose={vi.fn()} onChanged={vi.fn()} onError={onError} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add link" }));
+    fireEvent.change(screen.getByLabelText("Link URL"), {
+      target: { value: "https://example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Insert link" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(onError).toHaveBeenCalledWith("capture failed");
+    expect(screen.getByRole("alert")).toHaveTextContent("capture failed");
+    expect(screen.queryByText("Could not save")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry save" })).not.toBeInTheDocument();
+  });
+
+  it("stops mic tracks and returns to idle when the recorder constructor throws", async () => {
+    const track = { stop: vi.fn() };
+    const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [track] });
+    class ThrowingRecorder {
+      constructor() {
+        throw new Error("recorder unavailable");
+      }
+    }
+    const onError = vi.fn();
+    vi.stubGlobal("MediaRecorder", ThrowingRecorder);
+    setMediaDevices({ getUserMedia });
+    render(
+      <NoteEditorPage node={node} onClose={vi.fn()} onChanged={vi.fn()} onError={onError} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Voice memo" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(track.stop).toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledWith("recorder unavailable");
+    expect(screen.getByRole("alert")).toHaveTextContent("recorder unavailable");
+    expect(screen.getByRole("button", { name: "Voice memo" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+  });
+
+  it("stops mic tracks and returns to idle when recorder.start throws", async () => {
+    const track = { stop: vi.fn() };
+    const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [track] });
+    class FailingStartRecorder {
+      state = "inactive";
+      ondataavailable: ((event: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      start() {
+        throw new Error("start failed");
+      }
+      stop() {}
+    }
+    const onError = vi.fn();
+    vi.stubGlobal("MediaRecorder", FailingStartRecorder);
+    setMediaDevices({ getUserMedia });
+    render(
+      <NoteEditorPage node={node} onClose={vi.fn()} onChanged={vi.fn()} onError={onError} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Voice memo" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(track.stop).toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledWith("start failed");
+    expect(screen.getByRole("alert")).toHaveTextContent("start failed");
+    expect(screen.getByRole("button", { name: "Voice memo" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
   });
 });

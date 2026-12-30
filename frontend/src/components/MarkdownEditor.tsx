@@ -8,6 +8,7 @@ interface MarkdownEditorProps {
   value: string;
   onChange: (value: string) => void;
   onSelectionChange?: (start: number, end: number) => void;
+  selection?: { start: number; end: number };
   ariaLabel?: string;
   autoFocus?: boolean;
 }
@@ -58,11 +59,13 @@ export function MarkdownEditor({
   value,
   onChange,
   onSelectionChange,
+  selection,
   ariaLabel = "Markdown note",
   autoFocus = false,
 }: MarkdownEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const syncingRef = useRef(false);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const onSelectionChangeRef = useRef(onSelectionChange);
@@ -81,7 +84,7 @@ export function MarkdownEditor({
           EditorView.contentAttributes.of({ "aria-label": ariaLabel }),
           editorTheme,
           EditorView.updateListener.of((update) => {
-            if (update.docChanged) {
+            if (update.docChanged && !syncingRef.current) {
               onChangeRef.current(update.state.doc.toString());
             }
             if (update.docChanged || update.selectionSet) {
@@ -108,11 +111,20 @@ export function MarkdownEditor({
     if (!view) return;
     const current = view.state.doc.toString();
     if (current !== value) {
-      view.dispatch({
-        changes: { from: 0, to: current.length, insert: value },
-      });
+      const max = value.length;
+      const anchor = selection ? Math.max(0, Math.min(selection.start, max)) : max;
+      const head = selection ? Math.max(0, Math.min(selection.end, max)) : max;
+      syncingRef.current = true;
+      try {
+        view.dispatch({
+          changes: { from: 0, to: current.length, insert: value },
+          selection: { anchor, head },
+        });
+      } finally {
+        syncingRef.current = false;
+      }
     }
-  }, [value]);
+  }, [value, selection]);
 
   return <div className="markdown-editor" ref={hostRef} />;
 }

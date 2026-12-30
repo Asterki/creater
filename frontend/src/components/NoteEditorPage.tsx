@@ -21,6 +21,10 @@ type RecordingState = "idle" | "recording" | "uploading";
 const AUTOSAVE_DELAY_MS = 700;
 const IMAGE_EXTENSIONS = /\.(png|jpe?g|webp|gif|svg)$/i;
 
+function escapeMarkdownLabel(value: string): string {
+  return value.replace(/\]/g, "\\]").replace(/[\r\n]+/g, " ").trim();
+}
+
 export function NoteEditorPage({
   node,
   onClose,
@@ -33,6 +37,8 @@ export function NoteEditorPage({
   const [preview, setPreview] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [cursorTarget, setCursorTarget] = useState<{ start: number; end: number } | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -146,10 +152,9 @@ export function NoteEditorPage({
     };
   }, [flushAndClose, saveNow]);
 
-  const reportError = useCallback(
+  const reportActionError = useCallback(
     (message: string) => {
-      setSaveState("error");
-      setSaveError(message);
+      setActionError(message);
       onError(message);
     },
     [onError],
@@ -164,6 +169,7 @@ export function NoteEditorPage({
     latestRef.current = { ...latestRef.current, body: next };
     const cursor = start + snippet.length;
     selectionRef.current = { start: cursor, end: cursor };
+    setCursorTarget({ start: cursor, end: cursor });
   }, []);
 
   const handleBodyChange = useCallback((value: string) => {
@@ -185,7 +191,7 @@ export function NoteEditorPage({
         const attachment = await api.uploadAttachment(node.map, file);
         insertMarkdown(`[Voice memo](${attachment.url})`);
       } catch (error) {
-        reportError(errorMessage(error));
+        reportActionError(errorMessage(error));
       } finally {
         if (mountedRef.current) {
           setRecording("idle");
@@ -193,12 +199,13 @@ export function NoteEditorPage({
         }
       }
     },
-    [insertMarkdown, node.map, reportError],
+    [insertMarkdown, node.map, reportActionError],
   );
 
   const startRecording = useCallback(async () => {
     const mediaDevices = navigator.mediaDevices;
     if (!mediaDevices?.getUserMedia) return;
+    setActionError(null);
     setBusyAction("voice");
     try {
       const stream = await mediaDevices.getUserMedia({ audio: true });
@@ -206,6 +213,7 @@ export function NoteEditorPage({
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
+      streamRef.current = stream;
       const recorder = new MediaRecorder(stream);
       chunksRef.current = [];
       recorder.ondataavailable = (event) => {
@@ -217,16 +225,26 @@ export function NoteEditorPage({
         recorderRef.current = null;
         void uploadVoice(blob);
       };
-      streamRef.current = stream;
       recorderRef.current = recorder;
       recorder.start();
       setRecording("recording");
     } catch (error) {
-      reportError(errorMessage(error));
+      const failedRecorder = recorderRef.current;
+      recorderRef.current = null;
+      if (failedRecorder) {
+        failedRecorder.onstop = null;
+        failedRecorder.ondataavailable = null;
+      }
+      chunksRef.current = [];
+      stopStream();
+      if (mountedRef.current) {
+        setRecording("idle");
+        reportActionError(errorMessage(error));
+      }
     } finally {
       if (mountedRef.current) setBusyAction(null);
     }
-  }, [reportError, uploadVoice]);
+  }, [reportActionError, stopStream, uploadVoice]);
 
   const stopRecording = useCallback(() => {
     const recorder = recorderRef.current;
@@ -235,11 +253,11 @@ export function NoteEditorPage({
     try {
       recorder.stop();
     } catch (error) {
-      reportError(errorMessage(error));
+      reportActionError(errorMessage(error));
       setRecording("idle");
     }
     stopStream();
-  }, [reportError, stopStream]);
+  }, [reportActionError, stopStream]);
 
   const cancelRecording = useCallback(() => {
     const recorder = recorderRef.current;
@@ -297,21 +315,22 @@ export function NoteEditorPage({
       const file = event.currentTarget.files?.[0];
       event.currentTarget.value = "";
       if (!file) return;
+      setActionError(null);
       setBusyAction("attach");
       try {
         const attachment = await api.uploadAttachment(node.map, file);
-        const name = attachment.name || file.name;
+        const name = escapeMarkdownLabel(attachment.name || file.name);
         const snippet = IMAGE_EXTENSIONS.test(name)
           ? `![${name}](${attachment.url})`
           : `[${name}](${attachment.url})`;
         insertMarkdown(snippet);
       } catch (error) {
-        reportError(errorMessage(error));
+        reportActionError(errorMessage(error));
       } finally {
         if (mountedRef.current) setBusyAction(null);
       }
     },
-    [insertMarkdown, node.map, reportError],
+    [insertMarkdown, node.map, reportActionError],
   );
 
   const submitLink = useCallback(
@@ -319,24 +338,26 @@ export function NoteEditorPage({
       event.preventDefault();
       const requestedUrl = linkUrl.trim();
       if (!requestedUrl) return;
+      setActionError(null);
       setBusyAction("link");
       try {
         const metadata = await api.captureLink(requestedUrl);
         const targetUrl = metadata.url || requestedUrl;
         const description = metadata.description?.trim();
-        const snippet = `[${metadata.title || targetUrl}](${targetUrl})${
+        const title = escapeMarkdownLabel(metadata.title || targetUrl);
+        const snippet = `[${title}](${targetUrl})${
           description ? `\n\n${description}` : ""
         }`;
         insertMarkdown(snippet);
         setLinkUrl("");
         setLinkOpen(false);
       } catch (error) {
-        reportError(errorMessage(error));
+        reportActionError(errorMessage(error));
       } finally {
         if (mountedRef.current) setBusyAction(null);
       }
     },
-    [insertMarkdown, linkUrl, reportError],
+    [insertMarkdown, linkUrl, reportActionError],
   );
 
   const saveLabel =
@@ -472,6 +493,12 @@ export function NoteEditorPage({
           </div>
         </div>
 
+        {actionError && (
+          <div className="note-editor-error" role="alert">
+            {actionError}
+          </div>
+        )}
+
         {linkOpen && (
           <form className="note-editor-link-form" onSubmit={(event) => void submitLink(event)}>
             <input
@@ -503,6 +530,7 @@ export function NoteEditorPage({
               onSelectionChange={(start, end) => {
                 selectionRef.current = { start, end };
               }}
+              selection={cursorTarget ?? undefined}
               ariaLabel={`Markdown note for ${title || "node"}`}
               autoFocus
             />

@@ -57,8 +57,17 @@ def _validate_url(url: Any) -> str:
     if not isinstance(url, str):
         raise CaptureError("url must be a string", 400)
     cleaned = url.strip()
-    parsed = urlparse(cleaned)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+    if any(char.isspace() for char in cleaned):
+        raise CaptureError("url must be a valid http(s) URL", 400)
+    try:
+        parsed = urlparse(cleaned)
+        hostname = parsed.hostname
+        _ = parsed.port
+    except ValueError as exc:
+        raise CaptureError("url must be a valid http(s) URL", 400) from exc
+    if parsed.scheme not in ("http", "https") or not parsed.netloc or not hostname:
+        raise CaptureError("url must be a valid http(s) URL", 400)
+    if any(char.isspace() for char in hostname):
         raise CaptureError("url must be a valid http(s) URL", 400)
     return cleaned
 
