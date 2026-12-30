@@ -179,6 +179,40 @@ the rest of Creater stays fully usable. Tool approvals are surfaced as
   brief. Choosing a template fills the working title, idea seed, tags, and
   status (shaping); editing the fields afterwards works as usual.
 
+## Forks, checkpoints, and undo/redo
+
+- **Fork** — **Fork** in the project top bar copies the map and all nodes
+  (including rejected nodes) into a new map with fresh node IDs, remapped
+  parents and links, and preserved positions. The fork uses the default title
+  `<title> fork`, status shaping, and copies tags and seed; outcome starts
+  empty. Available at `POST /api/maps/{map_id}/fork` and the MCP `fork_map`
+  tool.
+- **Checkpoints and history** — **History** opens the checkpoint dialog:
+  enter an optional label (default `Checkpoint`, trimmed, max 120 characters)
+  and **Save checkpoint**; checkpoints are listed newest first with label,
+  created time, and node count. **Restore** asks for confirmation, then
+  replaces the current map and nodes with that checkpoint while keeping the
+  checkpoint history itself. Checkpoints are stored in
+  `maps/<map_id>/snapshots/<snapshot-id>.json`, persist across restarts, and
+  travel with data export. Available at `GET`/`POST
+  /api/maps/{map_id}/snapshots`, `POST
+  /api/maps/{map_id}/snapshots/{snapshot_id}/restore`, and the MCP
+  `create_snapshot`, `list_snapshots`, and `restore_snapshot` tools.
+- **Compare** — **Compare** on a checkpoint shows Added, Removed, and Changed
+  sections against the current map: added and removed list full node titles,
+  and changed lists the current title plus changed fields (title, body, type,
+  status, tags, parent, edges, position). Order-only changes to tags or links
+  are not reported as differences. Available at `GET
+  /api/maps/{map_id}/snapshots/{snapshot_id}/compare`.
+- **Undo/redo** — **Undo** and **Redo** in the project top bar, or
+  `Ctrl/Cmd+Z` and `Shift+Ctrl/Cmd+Z` while not typing in an input, textarea,
+  select, or editable field and while the note editor is closed. Undo/redo
+  covers map and node edits, links, moves, deletes, answers, status changes,
+  and checkpoint restores. It is in-session only (per map, up to 20 states;
+  cleared when switching data folders) while checkpoints persist. Failed
+  edits do not add history, and a new edit after undo clears redo. Available
+  at `POST /api/maps/{map_id}/undo` and `POST /api/maps/{map_id}/redo`.
+
 ## Tests and Make targets
 
 ```sh

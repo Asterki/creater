@@ -2,13 +2,14 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HistoryDialog } from "./HistoryDialog";
 import { api } from "../api";
-import type { MapSnapshot } from "../types";
+import type { MapSnapshot, SnapshotDiff } from "../types";
 
 vi.mock("../api", () => ({
   api: {
     listSnapshots: vi.fn(),
     createSnapshot: vi.fn(),
     restoreSnapshot: vi.fn(),
+    compareSnapshot: vi.fn(),
   },
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
@@ -50,6 +51,7 @@ describe("HistoryDialog", () => {
     vi.mocked(api.listSnapshots).mockReset().mockResolvedValue(structuredClone(snapshots));
     vi.mocked(api.createSnapshot).mockReset();
     vi.mocked(api.restoreSnapshot).mockReset();
+    vi.mocked(api.compareSnapshot).mockReset();
   });
 
   it("loads checkpoints only when open and shows label, created and node count", async () => {
@@ -138,5 +140,70 @@ describe("HistoryDialog", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
     expect(onError).toHaveBeenCalledWith("disk full");
+  });
+
+  it("compares a checkpoint and shows added, removed, and changed sections", async () => {
+    const nodeFields = {
+      map: "map",
+      type: "concept" as const,
+      status: "active" as const,
+      parent: null,
+      edges: [],
+      draft: false,
+      pos: null,
+      tags: [],
+      body: "",
+      created: "2026-12-29T12:00:00Z",
+      updated: "2026-12-29T12:00:00Z",
+    };
+    const diff: SnapshotDiff = {
+      added: [{ id: "n-aaa111", title: "Added node", ...nodeFields }],
+      removed: [{ id: "n-bbb222", title: "Removed node", ...nodeFields }],
+      changed: [
+        { id: "n-ccc333", title: "Changed title", fields: ["title", "body"] },
+      ],
+    };
+    vi.mocked(api.compareSnapshot).mockResolvedValue(diff);
+    const { onError } = renderDialog();
+    await screen.findByText("Before refactor");
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Compare" })[0]);
+
+    await waitFor(() =>
+      expect(api.compareSnapshot).toHaveBeenCalledWith("map", snapshots[0].id),
+    );
+    expect(screen.getByRole("heading", { name: "Added" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Removed" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Changed" })).toBeInTheDocument();
+    expect(await screen.findByText("Added node")).toBeInTheDocument();
+    expect(screen.getByText("Removed node")).toBeInTheDocument();
+    expect(screen.getByText("Changed title")).toBeInTheDocument();
+    expect(screen.getByText(/title, body/)).toBeInTheDocument();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("shows compare loading and inline errors", async () => {
+    let resolveCompare: (value: SnapshotDiff) => void = () => undefined;
+    vi.mocked(api.compareSnapshot).mockReturnValueOnce(
+      new Promise<SnapshotDiff>((resolve) => {
+        resolveCompare = resolve;
+      }),
+    );
+    const { onError } = renderDialog();
+    await screen.findByText("Before refactor");
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Compare" })[0]);
+    expect(screen.getByText(/comparing/i)).toBeInTheDocument();
+    resolveCompare({
+      added: [],
+      removed: [],
+      changed: [{ id: "n-ccc333", title: "Changed title", fields: ["title"] }],
+    });
+    expect(await screen.findByText("Changed title")).toBeInTheDocument();
+
+    vi.mocked(api.compareSnapshot).mockRejectedValueOnce(new Error("snapshot gone"));
+    fireEvent.click(screen.getAllByRole("button", { name: "Compare" })[0]);
+    expect(await screen.findByRole("alert")).toHaveTextContent("snapshot gone");
+    expect(onError).toHaveBeenCalledWith("snapshot gone");
   });
 });

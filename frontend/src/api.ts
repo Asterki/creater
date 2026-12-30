@@ -14,8 +14,10 @@ import type {
   NodeSummary,
   NodeType,
   OpenQuestion,
+  SnapshotDiff,
   SynthesisResult,
   SynthesisStyle,
+  UndoResult,
 } from "./types";
 
 export interface MapHealthNode {
@@ -121,6 +123,14 @@ export const api = {
       `/api/maps/${encodeURIComponent(mapId)}/snapshots/${encodeURIComponent(snapshotId)}/restore`,
       { method: "POST" },
     ),
+  compareSnapshot: (mapId: string, snapshotId: string) =>
+    request<SnapshotDiff>(
+      `/api/maps/${encodeURIComponent(mapId)}/snapshots/${encodeURIComponent(snapshotId)}/compare`,
+    ),
+  undoMap: (mapId: string) =>
+    request<UndoResult>(`/api/maps/${encodeURIComponent(mapId)}/undo`, { method: "POST" }),
+  redoMap: (mapId: string) =>
+    request<UndoResult>(`/api/maps/${encodeURIComponent(mapId)}/redo`, { method: "POST" }),
   synthesizeMap: (
     mapId: string,
     options?: { node_ids?: string[]; style?: SynthesisStyle },

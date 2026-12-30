@@ -84,6 +84,20 @@ export interface MapSnapshot {
   node_count: number;
 }
 
+export interface SnapshotDiffChange {
+  id: string;
+  title: string;
+  fields: string[];
+}
+
+export interface SnapshotDiff {
+  added: Omit<NodeRecord, "snippet">[];
+  removed: Omit<NodeRecord, "snippet">[];
+  changed: SnapshotDiffChange[];
+}
+
+export type UndoResult = MapRecord;
+
 export interface OpenQuestion {
   id: string;
   map_id: string;

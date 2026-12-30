@@ -24,6 +24,9 @@ vi.mock("../api", () => ({
     listSnapshots: vi.fn(),
     createSnapshot: vi.fn(),
     restoreSnapshot: vi.fn(),
+    compareSnapshot: vi.fn(),
+    undoMap: vi.fn(),
+    redoMap: vi.fn(),
   },
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
@@ -628,5 +631,83 @@ describe("ProjectMode fork", () => {
     expect(alert).toHaveTextContent(/disk full/i);
     expect(onOpenMap).not.toHaveBeenCalled();
     expect(screen.getByText("select n-root")).toBeInTheDocument();
+  });
+});
+
+describe("ProjectMode undo and redo", () => {
+  beforeEach(() => {
+    vi.mocked(api.getMap).mockReset().mockResolvedValue(structuredClone(map));
+    vi.mocked(api.getNode).mockReset().mockResolvedValue(rootRecord);
+    vi.mocked(api.undoMap).mockReset().mockResolvedValue(structuredClone(map));
+    vi.mocked(api.redoMap).mockReset().mockResolvedValue(structuredClone(map));
+  });
+
+  function renderProject() {
+    return render(
+      <ProjectMode
+        mapId="map"
+        eventTick={0}
+        onExit={vi.fn()}
+        onOpenMap={vi.fn()}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+  }
+
+  it("calls undo and redo from the top bar buttons", async () => {
+    renderProject();
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /^undo$/i }));
+    await waitFor(() => expect(api.undoMap).toHaveBeenCalledWith("map"));
+    fireEvent.click(screen.getByRole("button", { name: /^redo$/i }));
+    await waitFor(() => expect(api.redoMap).toHaveBeenCalledWith("map"));
+  });
+
+  it("supports Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z shortcuts", async () => {
+    renderProject();
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    await waitFor(() => expect(api.undoMap).toHaveBeenCalledTimes(1));
+    fireEvent.keyDown(window, { key: "z", metaKey: true });
+    await waitFor(() => expect(api.undoMap).toHaveBeenCalledTimes(2));
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(api.redoMap).toHaveBeenCalledWith("map"));
+    fireEvent.keyDown(window, { key: "Z", metaKey: true, shiftKey: true });
+    await waitFor(() => expect(api.redoMap).toHaveBeenCalledTimes(2));
+  });
+
+  it("ignores shortcuts while typing in a textarea or when the note editor is open", async () => {
+    renderProject();
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+
+    const textarea = screen.getByLabelText("Hermes prompt");
+    const typingEvent = new KeyboardEvent("keydown", {
+      key: "z",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    textarea.dispatchEvent(typingEvent);
+    expect(typingEvent.defaultPrevented).toBe(false);
+    expect(api.undoMap).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("select n-root"));
+    await waitFor(() => expect(screen.getByRole("button", { name: /edit note/i })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /edit note/i }));
+    await waitFor(() => expect(screen.getByTestId("note-editor")).toBeInTheDocument());
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    expect(api.undoMap).not.toHaveBeenCalled();
+  });
+
+  it("shows a toast when undo is empty", async () => {
+    vi.mocked(api.undoMap).mockRejectedValue(new Error("Nothing to undo"));
+    renderProject();
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /^undo$/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nothing to undo");
   });
 });

@@ -430,3 +430,132 @@ def test_maps_with_snapshots_still_list_and_read_nodes(store, make_map):
     assert len(store.get_map(original["id"])["nodes"]) == 2
     assert store.get_node(center["id"])["id"] == center["id"]
     assert snapshot["node_count"] == 2
+
+
+def test_compare_snapshot_reports_added_removed_and_changed_fields(store, make_map):
+    original, center = make_map("Compare Roadmap", "original seed")
+    parent = store.add_node(original["id"], "concept", "Parent", parent=center["id"])
+    target = store.add_node(original["id"], "concept", "Target", parent=center["id"])
+    mutated = store.add_node(
+        original["id"], "concept", "Old title", "old body", parent=parent["id"], tags=["one"]
+    )
+    store.update_node(mutated["id"], {"pos": [1, 2]})
+    store.link_nodes(mutated["id"], target["id"], "related")
+    ordered = store.add_node(
+        original["id"], "concept", "Order only", parent=center["id"], tags=["alpha", "beta"]
+    )
+    store.link_nodes(ordered["id"], target["id"], "related")
+    store.link_nodes(ordered["id"], center["id"], "supports")
+    doomed = store.add_node(original["id"], "concept", "Doomed", parent=center["id"])
+
+    snapshot = store.create_snapshot(original["id"], "Before")
+    removed_record = store.get_node(doomed["id"])
+
+    store.update_node(
+        mutated["id"],
+        {
+            "title": "New title",
+            "body": "new body",
+            "type": "evidence",
+            "status": "parked",
+            "tags": ["two"],
+            "pos": [3, 4],
+        },
+    )
+    store.link_nodes(mutated["id"], center["id"], "supports")
+    store.move_node(mutated["id"], center["id"])
+
+    # Order-only tag and edge changes are not differences.
+    store.update_node(ordered["id"], {"tags": ["beta", "alpha"]})
+    store.unlink_nodes(ordered["id"], target["id"], "related")
+    store.unlink_nodes(ordered["id"], center["id"], "supports")
+    store.link_nodes(ordered["id"], center["id"], "supports")
+    store.link_nodes(ordered["id"], target["id"], "related")
+
+    store.delete_node(doomed["id"])
+    added_one = store.add_node(original["id"], "concept", "Added one", parent=center["id"])
+    added_two = store.add_node(original["id"], "concept", "Added two", parent=center["id"])
+
+    diff = store.compare_snapshot(original["id"], snapshot["id"])
+    assert diff["added"] == sorted(
+        [store.get_node(added_one["id"]), store.get_node(added_two["id"])],
+        key=lambda node: node["id"],
+    )
+    assert diff["removed"] == [removed_record]
+    assert diff["changed"] == [
+        {
+            "id": mutated["id"],
+            "title": "New title",
+            "fields": ["title", "body", "type", "status", "tags", "parent", "edges", "pos"],
+        }
+    ]
+
+
+def test_compare_snapshot_errors(store, make_map):
+    original, _ = make_map("Compare errors")
+    snapshot = store.create_snapshot(original["id"])
+    for bad in ("../escape", "bad..id", "", "missing"):
+        with pytest.raises(NotFound):
+            store.compare_snapshot(original["id"], bad)
+    with pytest.raises(NotFound):
+        store.compare_snapshot("no-such-map", snapshot["id"])
+    path = store.maps_dir / original["id"] / "snapshots" / f"{snapshot['id']}.json"
+    path.write_text("{broken")
+    with pytest.raises(StoreError):
+        store.compare_snapshot(original["id"], snapshot["id"])
+
+
+def test_undo_redo_and_restore_snapshot(store, make_map):
+    original, center = make_map("Undo Roadmap")
+    child = store.add_node(
+        original["id"], "concept", "Child", "child body", parent=center["id"]
+    )
+    snapshot = store.create_snapshot(original["id"], "Before")
+    store.update_node(child["id"], {"title": "Edited"})
+    store.add_node(original["id"], "concept", "Extra", parent=center["id"])
+    store.restore_snapshot(original["id"], snapshot["id"])
+    assert store.get_node(child["id"])["title"] == "Child"
+
+    restored = store.undo(original["id"])
+    assert restored["id"] == original["id"]
+    assert store.get_node(child["id"])["title"] == "Edited"
+    assert "Extra" in {node["title"] for node in store.get_map(original["id"])["nodes"]}
+
+    redone = store.redo(original["id"])
+    assert redone["id"] == original["id"]
+    assert store.get_node(child["id"])["title"] == "Child"
+    assert {node["title"] for node in store.get_map(original["id"])["nodes"]} == {
+        "Undo Roadmap",
+        "Child",
+    }
+
+    store.undo(original["id"])
+    store.update_node(child["id"], {"title": "New branch"})
+    with pytest.raises(StoreError, match="Nothing to redo"):
+        store.redo(original["id"])
+
+
+def test_undo_redo_empty_failed_validation_and_bounded_stack(store, make_map):
+    empty = store.create_map("Empty undo", "seed")
+    with pytest.raises(StoreError, match="Nothing to undo"):
+        store.undo(empty["id"])
+    with pytest.raises(StoreError, match="Nothing to redo"):
+        store.redo(empty["id"])
+
+    original, center = make_map("Undo validation")
+    store.update_node(center["id"], {"title": "First"})
+    store.update_node(center["id"], {"title": "Second"})
+    store.undo(original["id"])
+    assert store.get_node(center["id"])["title"] == "First"
+    with pytest.raises(StoreError):
+        store.update_node(center["id"], {"title": ""})
+    store.redo(original["id"])
+    assert store.get_node(center["id"])["title"] == "Second"
+
+    bounded, bounded_center = make_map("Undo bounded")
+    for index in range(25):
+        store.update_node(bounded_center["id"], {"title": f"Title {index}"})
+    for _ in range(20):
+        store.undo(bounded["id"])
+    with pytest.raises(StoreError, match="Nothing to undo"):
+        store.undo(bounded["id"])

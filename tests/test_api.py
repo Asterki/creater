@@ -463,3 +463,73 @@ def test_link_supports_richer_relations(tmp_path):
             json={"from": center["id"], "to": target["id"], "rel": "not-a-rel"},
         )
         assert invalid.status_code == 400
+
+
+def test_compare_and_undo_redo_api(tmp_path):
+    data = tmp_path / "compare-undo-api"
+    store = Store(data)
+    app = create_app(Settings(data=data, port=8000, mcp_token=None), store=store)
+    with TestClient(app) as client:
+        created = client.post("/api/maps", json={"title": "Undo API", "seed": "seed text"}).json()
+        map_id = created["id"]
+        center = client.post(
+            f"/api/maps/{map_id}/nodes",
+            json={"type": "idea", "title": "Center", "parent": None},
+        ).json()
+        child = client.post(
+            f"/api/maps/{map_id}/nodes",
+            json={"type": "concept", "title": "Child", "parent": center["id"]},
+        ).json()
+        snapshot = client.post(
+            f"/api/maps/{map_id}/snapshots", json={"label": "Before edit"}
+        ).json()
+
+        client.patch(f"/api/nodes/{child['id']}", json={"title": "Changed"})
+        extra = client.post(
+            f"/api/maps/{map_id}/nodes",
+            json={"type": "concept", "title": "Extra", "parent": center["id"]},
+        ).json()
+
+        compared = client.get(
+            f"/api/maps/{map_id}/snapshots/{snapshot['id']}/compare"
+        )
+        assert compared.status_code == 200
+        diff = compared.json()
+        assert [node["id"] for node in diff["added"]] == [extra["id"]]
+        assert diff["removed"] == []
+        assert diff["changed"] == [
+            {"id": child["id"], "title": "Changed", "fields": ["title"]}
+        ]
+        assert client.get(
+            f"/api/maps/{map_id}/snapshots/missing/compare"
+        ).status_code == 404
+
+        undone = client.post(f"/api/maps/{map_id}/undo")
+        assert undone.status_code == 200
+        assert undone.json()["id"] == map_id
+        assert {node["title"] for node in undone.json()["nodes"]} == {"Center", "Changed"}
+        assert client.get(f"/api/nodes/{extra['id']}").status_code == 404
+
+        undone_again = client.post(f"/api/maps/{map_id}/undo")
+        assert undone_again.status_code == 200
+        assert client.get(f"/api/nodes/{child['id']}").json()["title"] == "Child"
+
+        redone = client.post(f"/api/maps/{map_id}/redo")
+        assert redone.status_code == 200
+        assert client.get(f"/api/nodes/{child['id']}").json()["title"] == "Changed"
+
+        restored = client.post(f"/api/maps/{map_id}/snapshots/{snapshot['id']}/restore")
+        assert restored.status_code == 200
+        assert client.get(f"/api/nodes/{child['id']}").json()["title"] == "Child"
+        undo_restore = client.post(f"/api/maps/{map_id}/undo")
+        assert undo_restore.status_code == 200
+        assert client.get(f"/api/nodes/{child['id']}").json()["title"] == "Changed"
+
+        fresh = client.post("/api/maps", json={"title": "Fresh API", "seed": "seed"}).json()
+        missing_undo = client.post(f"/api/maps/{fresh['id']}/undo")
+        assert missing_undo.status_code == 400
+        assert missing_undo.json()["error"] == "Nothing to undo"
+        missing_redo = client.post(f"/api/maps/{fresh['id']}/redo")
+        assert missing_redo.status_code == 400
+        assert missing_redo.json()["error"] == "Nothing to redo"
+    store.git.flush()

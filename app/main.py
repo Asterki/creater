@@ -121,6 +121,18 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
     async def restore_snapshot(map_id: str, snapshot_id: str):
         return store.restore_snapshot(map_id, snapshot_id)
 
+    @app.get("/api/maps/{map_id}/snapshots/{snapshot_id}/compare")
+    async def compare_snapshot(map_id: str, snapshot_id: str):
+        return store.compare_snapshot(map_id, snapshot_id)
+
+    @app.post("/api/maps/{map_id}/undo")
+    async def undo_map(map_id: str):
+        return store.undo(map_id)
+
+    @app.post("/api/maps/{map_id}/redo")
+    async def redo_map(map_id: str):
+        return store.redo(map_id)
+
     @app.get("/api/questions")
     async def list_open_questions():
         return {"questions": store.list_open_questions()}

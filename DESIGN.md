@@ -100,10 +100,10 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   question rows showing map title, title, and wrapping snippet. Rows open the
   map with that question selected; the empty state reads `No open questions.`
 - **Project mode:** 52px top bar (back, map title, status select, Graveyard,
-  Map health, Decisions, Synthesize, Package, Think menu, Hermes, theme toggle); full-bleed
-  graph canvas below; 420px right side panel for node details; dialogs overlay
-  the canvas. The Think menu is a raised surface with border, 6px radius and
-  `--shadow-md`.
+  Map health, Decisions, Synthesize, Package, Fork, History, Undo, Redo, Think
+  menu, Hermes, theme toggle); full-bleed graph canvas below; 420px right side
+  panel for node details; dialogs overlay the canvas. The Think menu is a
+  raised surface with border, 6px radius and `--shadow-md`.
 - **Mobile project mode (<= 720px):** top bar wraps the map title under the
   controls; button labels collapse to icons; the side panel fills the viewport.
 - The canvas uses a themed dot grid as spatial reference. Parent edges are solid
@@ -163,7 +163,15 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   checklist grouped by parent with Select all/Clear and status badges, a
   mono Markdown preview with Copy Markdown and Download .md, and an Outcome
   note textarea with Save outcome. Empty outcomes are optional; saving trims
-  and caps at 20,000 characters.
+  and caps at 20,000 characters. The **History** dialog saves labelled
+  checkpoints and lists them newest first with created time and node count.
+  Each checkpoint row has **Compare** and **Restore** actions: Compare loads
+  an inline diff with Added, Removed, and Changed sections (current titles and
+  changed field names; empty sections read `None.`) with inline loading and
+  error states, while Restore confirms before replacing the map. Undo/Redo
+  live in the project top bar as icon+label buttons; `Ctrl/Cmd+Z` undoes and
+  `Shift+Ctrl/Cmd+Z` redoes when focus is not in a text field and the note
+  editor is closed.
 - **Revisit panel:** sits below Maps and reuses map-list/question-row styling.
   Question rows show map title, question title, and snippet and open the map
   at that node; parked map rows open the map.

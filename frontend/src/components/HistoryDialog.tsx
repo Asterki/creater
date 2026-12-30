@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { api, errorMessage } from "../api";
-import type { MapSnapshot } from "../types";
+import type { MapSnapshot, SnapshotDiff } from "../types";
 import { ConfirmDialog } from "./Dialog";
 
 interface HistoryDialogProps {
@@ -26,8 +26,15 @@ export function HistoryDialog({
   const [saving, setSaving] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<MapSnapshot | null>(null);
+  const [compareLoadingId, setCompareLoadingId] = useState<string | null>(null);
+  const [compareError, setCompareError] = useState<string | null>(null);
+  const [comparison, setComparison] = useState<{
+    snapshot: MapSnapshot;
+    diff: SnapshotDiff;
+  } | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const requestRef = useRef(0);
+  const compareRequestRef = useRef(0);
 
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
 
@@ -50,6 +57,10 @@ export function HistoryDialog({
   }
 
   useEffect(() => {
+    compareRequestRef.current += 1;
+    setCompareLoadingId(null);
+    setCompareError(null);
+    setComparison(null);
     if (!open) {
       requestRef.current += 1;
       setSnapshots(null);
@@ -100,6 +111,8 @@ export function HistoryDialog({
     setError(null);
     try {
       await api.restoreSnapshot(mapId, pendingRestore.id);
+      setComparison(null);
+      setCompareError(null);
       onRestored();
       await reload();
     } catch (err) {
@@ -109,6 +122,26 @@ export function HistoryDialog({
     } finally {
       setRestoring(false);
       setPendingRestore(null);
+    }
+  }
+
+  async function handleCompare(snapshot: MapSnapshot) {
+    const requestId = ++compareRequestRef.current;
+    setCompareError(null);
+    setComparison(null);
+    setCompareLoadingId(snapshot.id);
+    try {
+      const diff = await api.compareSnapshot(mapId, snapshot.id);
+      if (compareRequestRef.current === requestId) {
+        setComparison({ snapshot, diff });
+      }
+    } catch (err) {
+      if (compareRequestRef.current !== requestId) return;
+      const message = errorMessage(err);
+      setCompareError(message);
+      onError(message);
+    } finally {
+      if (compareRequestRef.current === requestId) setCompareLoadingId(null);
     }
   }
 
@@ -173,6 +206,15 @@ export function HistoryDialog({
                     <button
                       type="button"
                       className="button secondary small"
+                      onClick={() => void handleCompare(snapshot)}
+                      disabled={compareLoadingId === snapshot.id}
+                      aria-pressed={comparison?.snapshot.id === snapshot.id}
+                    >
+                      Compare
+                    </button>
+                    <button
+                      type="button"
+                      className="button secondary small"
                       onClick={() => setPendingRestore(snapshot)}
                       disabled={restoring}
                     >
@@ -183,6 +225,65 @@ export function HistoryDialog({
               </ul>
             )
           ) : null}
+          {compareLoadingId && (
+            <p className="dialog-message">Comparing…</p>
+          )}
+          {compareError && (
+            <p className="inline-error" role="alert">
+              {compareError}
+            </p>
+          )}
+          {comparison && (
+            <div className="history-compare">
+              <h3 className="links-subhead">Changes since {comparison.snapshot.label}</h3>
+              <h4 className="links-subhead">Added</h4>
+              {comparison.diff.added.length === 0 ? (
+                <p className="dialog-message">None.</p>
+              ) : (
+                <ul className="link-list">
+                  {comparison.diff.added.map((node) => (
+                    <li key={node.id} className="link-item">
+                      <span>
+                        <strong>{node.title}</strong>{" "}
+                        <span className="muted small-text">{node.id}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <h4 className="links-subhead">Removed</h4>
+              {comparison.diff.removed.length === 0 ? (
+                <p className="dialog-message">None.</p>
+              ) : (
+                <ul className="link-list">
+                  {comparison.diff.removed.map((node) => (
+                    <li key={node.id} className="link-item">
+                      <span>
+                        <strong>{node.title}</strong>{" "}
+                        <span className="muted small-text">{node.id}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <h4 className="links-subhead">Changed</h4>
+              {comparison.diff.changed.length === 0 ? (
+                <p className="dialog-message">None.</p>
+              ) : (
+                <ul className="link-list">
+                  {comparison.diff.changed.map((item) => (
+                    <li key={item.id} className="link-item">
+                      <span>
+                        <strong>{item.title}</strong>{" "}
+                        <span className="muted small-text">{item.id}</span>{" "}
+                        <span className="muted small-text">{item.fields.join(", ")}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <div className="dialog-actions">
             <button className="button secondary" onClick={close}>
               Close

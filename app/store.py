@@ -47,6 +47,8 @@ MAX_NODE_TAG_LENGTH = 32
 MAP_KEYS = ("id", "title", "status", "created", "updated", "tags", "outcome")
 MAX_OUTCOME_LENGTH = 20000
 MAX_SNAPSHOT_LABEL_LENGTH = 120
+MAX_UNDO_STATES = 20
+COMPARE_FIELDS = ("title", "body", "type", "status", "tags", "parent", "edges", "pos")
 SNAPSHOT_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 PACKAGE_KEYS = ("package", "title", "generated", "status")
 NODE_KEYS = (
@@ -496,6 +498,8 @@ class Store:
         self.git = git or GitLayer(self.root)
         self.event_callback = event_callback
         self._lock = threading.RLock()
+        self._undo: dict[str, list[dict[str, Any]]] = {}
+        self._redo: dict[str, list[dict[str, Any]]] = {}
 
     def switch_root(self, data_dir: str | Path) -> None:
         new_root = Path(data_dir).expanduser().resolve()
@@ -505,6 +509,8 @@ class Store:
             raise StoreError("Data path is not a folder.")
         with self._lock:
             if new_root == self.root:
+                self._undo.clear()
+                self._redo.clear()
                 return
             if any(new_root.iterdir()) and not (new_root / "maps").is_dir() and not (
                 new_root / ".git"
@@ -529,6 +535,8 @@ class Store:
                 self.packages_dir = old_packages
                 self.git = GitLayer(old_root)
                 raise StoreError(f"Could not use data folder: {exc}") from exc
+            self._undo.clear()
+            self._redo.clear()
 
     def _emit(self, name: str, **data: str) -> None:
         if self.event_callback:
@@ -554,6 +562,58 @@ class Store:
         ):
             raise NotFound(f"snapshot not found: {snapshot_id}")
 
+    def _validate_state_parts(
+        self,
+        map_id: str,
+        metadata: Any,
+        seed: Any,
+        nodes: Any,
+        invalid: StoreError,
+    ) -> tuple[dict[str, Any], str, list[dict[str, Any]]]:
+        if not isinstance(metadata, dict) or set(metadata) != set(MAP_KEYS):
+            raise invalid
+        if metadata.get("id") != map_id:
+            raise invalid
+        if not isinstance(metadata.get("title"), str) or not metadata["title"].strip():
+            raise invalid
+        if metadata.get("status") not in MAP_STATUSES:
+            raise invalid
+        if not isinstance(metadata.get("outcome"), str):
+            raise invalid
+        if not isinstance(metadata.get("created"), str) or not isinstance(metadata.get("updated"), str):
+            raise invalid
+        tags = metadata.get("tags")
+        if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+            raise invalid
+        if not isinstance(seed, str):
+            raise invalid
+        if not isinstance(nodes, list):
+            raise invalid
+        node_keys = {*NODE_KEYS, "body"}
+        for node in nodes:
+            if not isinstance(node, dict) or set(node) != node_keys:
+                raise invalid
+            node_id = node.get("id")
+            if not isinstance(node_id, str) or not re.fullmatch(r"n-[0-9a-z]{6}", node_id):
+                raise invalid
+            if not isinstance(node.get("body"), str) or node.get("map") != map_id:
+                raise invalid
+        try:
+            self._validate_graph(map_id, nodes)
+        except StoreError as exc:
+            raise invalid from exc
+        return metadata, seed, nodes
+
+    def _validate_state(
+        self, map_id: str, state: Any
+    ) -> tuple[dict[str, Any], str, list[dict[str, Any]]]:
+        invalid = StoreError("invalid state")
+        if not isinstance(state, dict) or set(state) != {"map", "seed", "nodes"}:
+            raise invalid
+        return self._validate_state_parts(
+            map_id, state["map"], state["seed"], state["nodes"], invalid
+        )
+
     def _validate_snapshot_payload(
         self, map_id: str, snapshot_id: str, payload: Any
     ) -> tuple[dict[str, Any], dict[str, Any], str, list[dict[str, Any]]]:
@@ -572,42 +632,69 @@ class Store:
         count = snapshot.get("node_count")
         if not isinstance(count, int) or isinstance(count, bool):
             raise invalid
-        metadata = payload["map"]
-        if not isinstance(metadata, dict) or set(metadata) != set(MAP_KEYS):
-            raise invalid
-        if metadata.get("id") != map_id:
-            raise invalid
-        if not isinstance(metadata.get("title"), str) or not metadata["title"].strip():
-            raise invalid
-        if metadata.get("status") not in MAP_STATUSES:
-            raise invalid
-        if not isinstance(metadata.get("outcome"), str):
-            raise invalid
-        if not isinstance(metadata.get("created"), str) or not isinstance(metadata.get("updated"), str):
-            raise invalid
-        tags = metadata.get("tags")
-        if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
-            raise invalid
-        seed = payload["seed"]
-        if not isinstance(seed, str):
-            raise invalid
         nodes = payload["nodes"]
         if not isinstance(nodes, list) or len(nodes) != count:
             raise invalid
-        node_keys = {*NODE_KEYS, "body"}
-        for node in nodes:
-            if not isinstance(node, dict) or set(node) != node_keys:
-                raise invalid
-            node_id = node.get("id")
-            if not isinstance(node_id, str) or not re.fullmatch(r"n-[0-9a-z]{6}", node_id):
-                raise invalid
-            if not isinstance(node.get("body"), str) or node.get("map") != map_id:
-                raise invalid
-        try:
-            self._validate_graph(map_id, nodes)
-        except StoreError as exc:
-            raise invalid from exc
+        metadata, seed, nodes = self._validate_state_parts(
+            map_id, payload["map"], payload["seed"], nodes, invalid
+        )
         return snapshot, metadata, seed, nodes
+
+    def _capture_state(self, map_id: str) -> dict[str, Any]:
+        metadata, body = self._read_map(map_id)
+        nodes = self._read_nodes(map_id)
+        seed = body.partition("## Seed\n\n")[2]
+        if seed.endswith("\n"):
+            seed = seed[:-1]
+        return {"map": metadata, "seed": seed, "nodes": nodes}
+
+    def _append_state(
+        self, stacks: dict[str, list[dict[str, Any]]], map_id: str, state: dict[str, Any]
+    ) -> None:
+        stack = stacks.setdefault(map_id, [])
+        stack.append(state)
+        if len(stack) > MAX_UNDO_STATES:
+            del stack[: len(stack) - MAX_UNDO_STATES]
+
+    def _push_undo(self, map_id: str) -> None:
+        state = self._capture_state(map_id)
+        self._append_state(self._undo, map_id, state)
+        self._redo.pop(map_id, None)
+
+    def _load_snapshot(
+        self, map_id: str, snapshot_id: str
+    ) -> tuple[dict[str, Any], dict[str, Any], str, list[dict[str, Any]]]:
+        directory = self._snapshot_dir(map_id)
+        self._validate_snapshot_id(snapshot_id)
+        path = directory / f"{snapshot_id}.json"
+        if not path.is_file():
+            raise NotFound(f"snapshot not found: {snapshot_id}")
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise StoreError(f"cannot read snapshot: {snapshot_id}") from exc
+        return self._validate_snapshot_payload(map_id, snapshot_id, payload)
+
+    def _restore_state(
+        self, map_id: str, state: dict[str, Any], *, verb: str
+    ) -> dict[str, Any]:
+        metadata, seed, nodes = self._validate_state(map_id, state)
+        restored_metadata = dict(metadata)
+        restored_metadata["updated"] = now()
+        body = f"## Seed\n\n{seed}\n"
+        self._write_map(restored_metadata, body)
+        nodes_dir = self.maps_dir / map_id / "nodes"
+        nodes_dir.mkdir(parents=True, exist_ok=True)
+        kept_ids: set[str] = set()
+        for node in nodes:
+            self._write_node(node)
+            kept_ids.add(node["id"])
+        for existing in nodes_dir.glob("n-*.md"):
+            if existing.stem not in kept_ids:
+                existing.unlink()
+        self._record(verb, map_id)
+        self._emit("map_changed", map_id=map_id)
+        return self._map_record(map_id, restored_metadata, body, nodes)
 
     def create_snapshot(self, map_id: str, label: str | None = None) -> dict[str, Any]:
         if label is not None and not isinstance(label, str):
@@ -616,8 +703,9 @@ class Store:
         if len(normalized) > MAX_SNAPSHOT_LABEL_LENGTH:
             raise StoreError(f"label must be at most {MAX_SNAPSHOT_LABEL_LENGTH} characters")
         with self._lock:
-            metadata, body = self._read_map(map_id)
-            nodes = self._read_nodes(map_id)
+            state = self._capture_state(map_id)
+            metadata = state["map"]
+            nodes = state["nodes"]
             self._validate_graph(map_id, nodes)
             directory = self._snapshot_dir(map_id)
             directory.mkdir(parents=True, exist_ok=True)
@@ -627,16 +715,13 @@ class Store:
             while (directory / f"{snapshot_id}.json").exists():
                 snapshot_id = f"{base}-{suffix}"
                 suffix += 1
-            seed = body.partition("## Seed\n\n")[2]
-            if seed.endswith("\n"):
-                seed = seed[:-1]
             snapshot = {
                 "id": snapshot_id,
                 "label": normalized,
                 "created": now(),
                 "node_count": len(nodes),
             }
-            payload = {"snapshot": snapshot, "map": metadata, "seed": seed, "nodes": nodes}
+            payload = {"snapshot": snapshot, **state}
             _atomic_write(
                 directory / f"{snapshot_id}.json",
                 json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
@@ -669,34 +754,81 @@ class Store:
 
     def restore_snapshot(self, map_id: str, snapshot_id: str) -> dict[str, Any]:
         with self._lock:
-            directory = self._snapshot_dir(map_id)
-            self._validate_snapshot_id(snapshot_id)
-            path = directory / f"{snapshot_id}.json"
-            if not path.is_file():
-                raise NotFound(f"snapshot not found: {snapshot_id}")
-            try:
-                payload = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError) as exc:
-                raise StoreError(f"cannot read snapshot: {snapshot_id}") from exc
-            _, metadata, seed, nodes = self._validate_snapshot_payload(
-                map_id, snapshot_id, payload
+            _, metadata, seed, nodes = self._load_snapshot(map_id, snapshot_id)
+            self._push_undo(map_id)
+            return self._restore_state(
+                map_id, {"map": metadata, "seed": seed, "nodes": nodes}, verb="restore"
             )
-            restored_metadata = dict(metadata)
-            restored_metadata["updated"] = now()
-            body = f"## Seed\n\n{seed}\n"
-            self._write_map(restored_metadata, body)
-            nodes_dir = self.maps_dir / map_id / "nodes"
-            nodes_dir.mkdir(parents=True, exist_ok=True)
-            kept_ids: set[str] = set()
-            for node in nodes:
-                self._write_node(node)
-                kept_ids.add(node["id"])
-            for existing in nodes_dir.glob("n-*.md"):
-                if existing.stem not in kept_ids:
-                    existing.unlink()
-            self._record("restore", map_id)
-            self._emit("map_changed", map_id=map_id)
-            return self._map_record(map_id, restored_metadata, body, nodes)
+
+    def compare_snapshot(self, map_id: str, snapshot_id: str) -> dict[str, Any]:
+        with self._lock:
+            _, _, _, snapshot_nodes = self._load_snapshot(map_id, snapshot_id)
+            self._read_map(map_id)
+            current_nodes = self._read_nodes(map_id)
+            self._validate_graph(map_id, current_nodes)
+            old_by_id = {node["id"]: node for node in snapshot_nodes}
+            new_by_id = {node["id"]: node for node in current_nodes}
+            added = [
+                new_by_id[node_id]
+                for node_id in sorted(set(new_by_id) - set(old_by_id))
+            ]
+            removed = [
+                old_by_id[node_id]
+                for node_id in sorted(set(old_by_id) - set(new_by_id))
+            ]
+            changed: list[dict[str, Any]] = []
+            for node_id in sorted(set(old_by_id) & set(new_by_id)):
+                old = old_by_id[node_id]
+                new = new_by_id[node_id]
+                fields: list[str] = []
+                for field in COMPARE_FIELDS:
+                    if field == "tags":
+                        different = sorted(old.get("tags") or []) != sorted(
+                            new.get("tags") or []
+                        )
+                    elif field == "edges":
+                        old_edges = sorted(
+                            (edge["to"], edge["rel"]) for edge in old.get("edges") or []
+                        )
+                        new_edges = sorted(
+                            (edge["to"], edge["rel"]) for edge in new.get("edges") or []
+                        )
+                        different = old_edges != new_edges
+                    else:
+                        different = old.get(field) != new.get(field)
+                    if different:
+                        fields.append(field)
+                if fields:
+                    changed.append(
+                        {"id": node_id, "title": new["title"], "fields": fields}
+                    )
+            return {"added": added, "removed": removed, "changed": changed}
+
+    def undo(self, map_id: str) -> dict[str, Any]:
+        with self._lock:
+            self._map_path(map_id)
+            stack = self._undo.get(map_id)
+            if not stack:
+                raise StoreError("Nothing to undo")
+            target = stack[-1]
+            self._validate_state(map_id, target)
+            current = self._capture_state(map_id)
+            stack.pop()
+            self._append_state(self._redo, map_id, current)
+            return self._restore_state(map_id, target, verb="undo")
+
+    def redo(self, map_id: str) -> dict[str, Any]:
+        with self._lock:
+            self._map_path(map_id)
+            stack = self._redo.get(map_id)
+            if not stack:
+                raise StoreError("Nothing to redo")
+            target = stack[-1]
+            self._validate_state(map_id, target)
+            current = self._capture_state(map_id)
+            stack.pop()
+            self._append_state(self._undo, map_id, current)
+            return self._restore_state(map_id, target, verb="redo")
 
     def _read_map(self, map_id: str) -> tuple[dict[str, Any], str]:
         metadata, body = _read(self._map_path(map_id))
@@ -1065,6 +1197,7 @@ class Store:
             }
             proposed = [*nodes, node]
             self._validate_graph(map_id, proposed)
+            self._push_undo(map_id)
             self._write_node(node)
             self._touch_map(map_id)
             self._record("add", node["id"], node_type)
@@ -1088,6 +1221,7 @@ class Store:
             updated["updated"] = now()
             proposed = [updated if item["id"] == node_id else item for item in nodes]
             self._validate_graph(updated["map"], proposed)
+            self._push_undo(updated["map"])
             self._write_node(updated)
             self._touch_map(updated["map"])
             self._record("update", node_id, updated["type"])
@@ -1117,6 +1251,7 @@ class Store:
             _, nodes, _, _ = self._get_node_and_map(node_id)
             proposed = [updated if item["id"] == node_id else item for item in nodes]
             self._validate_graph(updated["map"], proposed)
+            self._push_undo(updated["map"])
             self._write_node(updated)
             self._touch_map(updated["map"])
             self._record("answer", node_id, updated["type"])
@@ -1140,6 +1275,7 @@ class Store:
             updated = dict(source, edges=edges, updated=now())
             proposed = [updated if item["id"] == from_id else item for item in nodes]
             self._validate_graph(source["map"], proposed)
+            self._push_undo(source["map"])
             self._write_node(updated)
             self._touch_map(source["map"])
             self._record("link" if add else "unlink", from_id, source["type"])
@@ -1163,6 +1299,7 @@ class Store:
             updated = dict(node, parent=new_parent, updated=now())
             proposed = [updated if item["id"] == node_id else item for item in nodes]
             self._validate_graph(node["map"], proposed)
+            self._push_undo(node["map"])
             self._write_node(updated)
             self._touch_map(node["map"])
             self._record("move", node_id, node["type"])
@@ -1185,6 +1322,7 @@ class Store:
                     changed_sources.append(changed)
                     remaining = [changed if item["id"] == other["id"] else item for item in remaining]
             self._validate_graph(node["map"], remaining)
+            self._push_undo(node["map"])
             for changed in changed_sources:
                 self._write_node(changed)
             (self.maps_dir / node["map"] / "nodes" / f"{node_id}.md").unlink()
@@ -1200,6 +1338,7 @@ class Store:
             raise StoreError(f"invalid map status: {status}")
         with self._lock:
             metadata, body = self._read_map(map_id)
+            self._push_undo(map_id)
             metadata["status"] = status
             metadata["updated"] = now()
             self._write_map(metadata, body)
@@ -1228,6 +1367,7 @@ class Store:
                 raise StoreError(f"invalid map status: {changes['status']}")
             if "tags" in changes and not isinstance(changes["tags"], list):
                 raise StoreError("tags must be a list")
+            self._push_undo(map_id)
             metadata.update(changes)
             metadata["updated"] = now()
             self._write_map(metadata, body)

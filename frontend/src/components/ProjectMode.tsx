@@ -10,9 +10,11 @@ import {
   LoaderCircle,
   Package,
   Plus,
+  Redo2,
   RefreshCw,
   Sparkles,
   Split,
+  Undo2,
   X,
 } from "lucide-react";
 import { api, errorMessage } from "../api";
@@ -107,6 +109,26 @@ export function ProjectMode({
   const showToast = useCallback((message: string, kind: ToastState["kind"] = "info") => {
     setToast({ message, kind });
   }, []);
+
+  const handleUndo = useCallback(async () => {
+    if (!mapData) return;
+    try {
+      await api.undoMap(mapId);
+      refresh();
+    } catch (error) {
+      showToast(errorMessage(error), "error");
+    }
+  }, [mapId, mapData, refresh, showToast]);
+
+  const handleRedo = useCallback(async () => {
+    if (!mapData) return;
+    try {
+      await api.redoMap(mapId);
+      refresh();
+    } catch (error) {
+      showToast(errorMessage(error), "error");
+    }
+  }, [mapId, mapData, refresh, showToast]);
 
   useEffect(() => {
     if (!toast) return;
@@ -288,6 +310,34 @@ export function ProjectMode({
   }, [pendingLink, linkSourceId]);
 
   useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      if (event.key.toLowerCase() !== "z") return;
+      if (editingNodeId) return;
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+        if (
+          target.isContentEditable ||
+          target.getAttribute("contenteditable") === "true" ||
+          target.closest("[contenteditable='true']")
+        ) {
+          return;
+        }
+      }
+      event.preventDefault();
+      if (event.shiftKey) {
+        void handleRedo();
+      } else {
+        void handleUndo();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [editingNodeId, handleUndo, handleRedo]);
+
+  useEffect(() => {
     if (!thinkMenuOpen) return;
     const onMouseDown = (event: MouseEvent) => {
       if (thinkMenuRef.current && !thinkMenuRef.current.contains(event.target as Node)) {
@@ -467,6 +517,26 @@ export function ProjectMode({
           >
             <History size={15} />
             <span>History</span>
+          </button>
+          <button
+            className="topbar-button"
+            onClick={() => void handleUndo()}
+            disabled={!mapData}
+            title="Undo last edit"
+            aria-label="Undo"
+          >
+            <Undo2 size={15} />
+            <span>Undo</span>
+          </button>
+          <button
+            className="topbar-button"
+            onClick={() => void handleRedo()}
+            disabled={!mapData}
+            title="Redo last edit"
+            aria-label="Redo"
+          >
+            <Redo2 size={15} />
+            <span>Redo</span>
           </button>
           <div className="topbar-think" ref={thinkMenuRef}>
             <button
