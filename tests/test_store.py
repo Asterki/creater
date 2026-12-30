@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from app.store import NotFound, StoreError, slugify
+from app.store import MAX_ATTACHMENT_BYTES, NotFound, StoreError, slugify
 
 
 def test_slug_dedupe_and_node_id_rules(store):
@@ -559,3 +559,84 @@ def test_undo_redo_empty_failed_validation_and_bounded_stack(store, make_map):
         store.undo(bounded["id"])
     with pytest.raises(StoreError, match="Nothing to undo"):
         store.undo(bounded["id"])
+
+
+def test_attachments_duplicate_names_distinct_and_listed(store, make_map):
+    record, _ = make_map("Attachments")
+    map_id = record["id"]
+    first = store.add_attachment(map_id, "sketch.png", b"first-bytes", "image/png")
+    second = store.add_attachment(map_id, "sketch.png", b"second-bytes", "image/png")
+    assert first["name"] == "sketch.png"
+    assert second["name"] == "sketch.png"
+    assert first["stored_name"] != second["stored_name"]
+    assert first["url"] == f"/api/maps/{map_id}/attachments/{first['stored_name']}"
+    assert first["size"] == len(b"first-bytes")
+    assert store.get_attachment_path(map_id, first["stored_name"]).read_bytes() == b"first-bytes"
+    assert store.get_attachment_path(map_id, second["stored_name"]).read_bytes() == b"second-bytes"
+    listed = store.list_attachments(map_id)
+    assert [item["stored_name"] for item in listed] == sorted(
+        [first["stored_name"], second["stored_name"]]
+    )
+    assert {item["name"] for item in listed} == {"sketch.png"}
+    assert {item["size"] for item in listed} == {len(b"first-bytes"), len(b"second-bytes")}
+    assert all(
+        set(item) == {"name", "stored_name", "url", "size"} for item in listed
+    )
+
+
+def test_attachments_validation_limits_and_no_partial_files(store, make_map):
+    record, _ = make_map("Attachment validation")
+    map_id = record["id"]
+    attachments = store.maps_dir / map_id / "attachments"
+    for bad_name in (
+        "malware.exe",
+        "",
+        "   ",
+        "café.png",
+        "bad\nname.png",
+        "a/b.png",
+        "a\\b.png",
+        "..secret.png",
+        "x" * 201 + ".png",
+        "!!!.png",
+    ):
+        with pytest.raises(StoreError):
+            store.add_attachment(map_id, bad_name, b"data")
+    with pytest.raises(StoreError):
+        store.add_attachment(map_id, "empty.png", b"")
+    with pytest.raises(StoreError):
+        store.add_attachment(map_id, "big.png", b"x" * (MAX_ATTACHMENT_BYTES + 1))
+    assert not attachments.exists() or list(attachments.iterdir()) == []
+    with pytest.raises(StoreError):
+        store.add_attachment("missing-map", "ok.png", b"data")
+    with pytest.raises(NotFound):
+        store.add_attachment("missing-map", "ok.png", b"data")
+
+
+def test_attachments_sanitize_and_traversal_guard(store, make_map):
+    record, _ = make_map("Attachment sanitize")
+    map_id = record["id"]
+    uploaded = store.add_attachment(map_id, "My Photo (final).PNG", b"\x89PNG")
+    assert uploaded["name"] == "My-Photo-final.png"
+    assert uploaded["stored_name"].startswith("My-Photo-final-")
+    assert uploaded["stored_name"].endswith(".png")
+    assert re.fullmatch(r"My-Photo-final-[0-9a-f]{8}\.png", uploaded["stored_name"])
+    for bad in (
+        "../map.md",
+        "..",
+        "attachments/../map.md",
+        "sub/dir.png",
+        "sub\\dir.png",
+        "not-a-stored-name.png",
+        uploaded["stored_name"].replace(".png", ".exe"),
+        "",
+    ):
+        with pytest.raises((NotFound, StoreError)):
+            store.get_attachment_path(map_id, bad)
+    missing = f"missing-00000000.png"
+    with pytest.raises(NotFound):
+        store.get_attachment_path(map_id, missing)
+    (store.maps_dir / map_id / "attachments" / "notes.txt").write_text("ignore me")
+    (store.maps_dir / map_id / "attachments" / "fake.exe-12345678.exe").write_text("bad")
+    listed = store.list_attachments(map_id)
+    assert [item["stored_name"] for item in listed] == [uploaded["stored_name"]]

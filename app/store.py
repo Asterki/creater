@@ -11,6 +11,28 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+ATTACHMENT_EXTENSIONS = {
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".gif",
+    ".svg",
+    ".pdf",
+    ".txt",
+    ".md",
+    ".json",
+    ".mp3",
+    ".webm",
+    ".wav",
+    ".m4a",
+}
+MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
+MAX_ATTACHMENT_FILENAME_LENGTH = 200
+ATTACHMENT_STORED_PATTERN = re.compile(
+    r"^(?P<stem>[A-Za-z0-9._-]+)-(?P<token>[0-9a-f]{8})(?P<ext>\.[a-z0-9]+)$"
+)
+
 import frontmatter
 import yaml
 
@@ -77,6 +99,40 @@ class NotFound(StoreError):
     pass
 
 
+class AttachmentTooLarge(StoreError):
+    pass
+
+
+def _sanitize_attachment_filename(filename: Any) -> tuple[str, str]:
+    if not isinstance(filename, str) or not filename:
+        raise StoreError("filename must not be empty")
+    if len(filename) > MAX_ATTACHMENT_FILENAME_LENGTH:
+        raise StoreError(f"filename must be at most {MAX_ATTACHMENT_FILENAME_LENGTH} characters")
+    if not filename.isascii():
+        raise StoreError("filename must contain only ASCII characters")
+    if any(ord(char) < 32 or ord(char) == 127 for char in filename):
+        raise StoreError("filename must not contain control characters")
+    if "/" in filename or "\\" in filename or ".." in filename:
+        raise StoreError("filename must not contain path separators or traversal")
+    suffix = Path(filename).suffix
+    extension = suffix.lower()
+    if extension not in ATTACHMENT_EXTENSIONS:
+        raise StoreError(f"unsupported attachment type: {extension or '(none)'}")
+    stem = filename[: -len(suffix)]
+    stem = re.sub(r"[^A-Za-z0-9._-]", "-", stem)
+    stem = re.sub(r"-+", "-", stem).strip("-.")
+    if not stem:
+        raise StoreError("filename must contain at least one letter or number")
+    return f"{stem}{extension}", extension
+
+
+def attachment_display_name(stored_name: str) -> str:
+    match = ATTACHMENT_STORED_PATTERN.fullmatch(stored_name)
+    if not match or ".." in stored_name:
+        raise NotFound(f"attachment not found: {stored_name}")
+    return f"{match.group('stem')}{match.group('ext')}"
+
+
 def now() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
@@ -129,6 +185,22 @@ def _atomic_write(path: Path, contents: str) -> None:
     try:
         with tempfile.NamedTemporaryFile(
             mode="w", encoding="utf-8", newline="", dir=path.parent, prefix=f".{path.name}.", delete=False
+        ) as handle:
+            temporary = handle.name
+            handle.write(contents)
+            handle.flush()
+        Path(temporary).replace(path)
+    finally:
+        if temporary is not None:
+            Path(temporary).unlink(missing_ok=True)
+
+
+def _atomic_write_bytes(path: Path, contents: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", dir=path.parent, prefix=f".{path.name}.", delete=False
         ) as handle:
             temporary = handle.name
             handle.write(contents)
@@ -1374,6 +1446,89 @@ class Store:
             self._record("update", map_id)
             self._emit("map_changed", map_id=map_id)
             return metadata
+
+    def _attachments_dir(self, map_id: str) -> Path:
+        self._map_path(map_id)
+        return self.maps_dir / map_id / "attachments"
+
+    def add_attachment(
+        self,
+        map_id: str,
+        filename: str,
+        data: bytes,
+        content_type: str | None = None,
+    ) -> dict[str, Any]:
+        display_name, extension = _sanitize_attachment_filename(filename)
+        if not isinstance(data, (bytes, bytearray)):
+            raise StoreError("attachment data must be bytes")
+        data = bytes(data)
+        if not data:
+            raise StoreError("attachment must not be empty")
+        if len(data) > MAX_ATTACHMENT_BYTES:
+            raise AttachmentTooLarge("attachment exceeds 25 MB limit")
+        stem = display_name[: -len(extension)]
+        with self._lock:
+            directory = self._attachments_dir(map_id)
+            directory.mkdir(parents=True, exist_ok=True)
+            while True:
+                stored_name = f"{stem}-{secrets.token_hex(4)}{extension}"
+                path = directory / stored_name
+                if not path.exists():
+                    break
+            _atomic_write_bytes(path, data)
+            self._touch_map(map_id)
+            self._record("attach", map_id, "map")
+            return {
+                "name": display_name,
+                "stored_name": stored_name,
+                "url": f"/api/maps/{map_id}/attachments/{stored_name}",
+                "size": len(data),
+            }
+
+    def list_attachments(self, map_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            directory = self._attachments_dir(map_id)
+            if not directory.exists():
+                return []
+            attachments: list[dict[str, Any]] = []
+            for path in directory.iterdir():
+                if not path.is_file():
+                    continue
+                match = ATTACHMENT_STORED_PATTERN.fullmatch(path.name)
+                if not match or ".." in path.name:
+                    continue
+                extension = match.group("ext")
+                if extension not in ATTACHMENT_EXTENSIONS:
+                    continue
+                attachments.append(
+                    {
+                        "name": f"{match.group('stem')}{extension}",
+                        "stored_name": path.name,
+                        "url": f"/api/maps/{map_id}/attachments/{path.name}",
+                        "size": path.stat().st_size,
+                    }
+                )
+            attachments.sort(key=lambda item: (item["name"], item["stored_name"]))
+            return attachments
+
+    def get_attachment_path(self, map_id: str, stored_name: str) -> Path:
+        with self._lock:
+            directory = self._attachments_dir(map_id)
+            if (
+                not isinstance(stored_name, str)
+                or not stored_name
+                or "/" in stored_name
+                or "\\" in stored_name
+                or ".." in stored_name
+            ):
+                raise NotFound(f"attachment not found: {stored_name}")
+            match = ATTACHMENT_STORED_PATTERN.fullmatch(stored_name)
+            if not match or match.group("ext") not in ATTACHMENT_EXTENSIONS:
+                raise NotFound(f"attachment not found: {stored_name}")
+            path = (directory / stored_name).resolve()
+            if path.parent != directory.resolve() or not path.is_file():
+                raise NotFound(f"attachment not found: {stored_name}")
+            return path
 
     def compile_package(self, map_id: str) -> dict[str, Any]:
         with self._lock:

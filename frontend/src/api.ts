@@ -2,6 +2,7 @@ import type { HermesOptions } from "./hermes";
 import type {
   AppSettings,
   AppSettingsPatch,
+  Attachment,
   DecisionSummary,
   HermesTestPayload,
   LinkRel,
@@ -191,6 +192,17 @@ export const api = {
       headers: { "Content-Type": "application/zip" },
       body: file,
     }),
+  uploadAttachment: (mapId: string, file: File) =>
+    request<Attachment>(
+      `/api/maps/${encodeURIComponent(mapId)}/attachments?filename=${encodeURIComponent(file.name)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+        body: file,
+      },
+    ),
+  attachmentUrl: (mapId: string, storedName: string) =>
+    `/api/maps/${encodeURIComponent(mapId)}/attachments/${encodeURIComponent(storedName)}`,
 };
 
 export function errorMessage(error: unknown): string {

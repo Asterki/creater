@@ -533,3 +533,91 @@ def test_compare_and_undo_redo_api(tmp_path):
         assert missing_redo.status_code == 400
         assert missing_redo.json()["error"] == "Nothing to redo"
     store.git.flush()
+
+
+def test_attachment_upload_download_and_limits(tmp_path):
+    from app.store import MAX_ATTACHMENT_BYTES
+
+    data = tmp_path / "attachment-api"
+    app = create_app(Settings(data=data, port=8000, mcp_token=None), store=Store(data))
+    with TestClient(app) as client:
+        created = client.post("/api/maps", json={"title": "Files", "seed": "seed"})
+        map_id = created.json()["id"]
+        uploaded = client.post(
+            f"/api/maps/{map_id}/attachments",
+            params={"filename": "sketch.png"},
+            content=b"\x89PNG-bytes",
+            headers={"content-type": "image/png"},
+        )
+        assert uploaded.status_code in (200, 201)
+        payload = uploaded.json()
+        assert payload["name"] == "sketch.png"
+        assert payload["size"] == len(b"\x89PNG-bytes")
+        assert payload["url"] == f"/api/maps/{map_id}/attachments/{payload['stored_name']}"
+        downloaded = client.get(payload["url"])
+        assert downloaded.status_code == 200
+        assert downloaded.content == b"\x89PNG-bytes"
+        assert downloaded.headers["content-type"].startswith("image/png")
+        assert "content-disposition" in downloaded.headers
+
+        duplicate = client.post(
+            f"/api/maps/{map_id}/attachments",
+            params={"filename": "sketch.png"},
+            content=b"other-bytes",
+            headers={"content-type": "image/png"},
+        ).json()
+        assert duplicate["stored_name"] != payload["stored_name"]
+        assert client.get(payload["url"]).content == b"\x89PNG-bytes"
+        assert client.get(duplicate["url"]).content == b"other-bytes"
+
+        spaced = client.post(
+            f"/api/maps/{map_id}/attachments",
+            params={"filename": "My photo (final).png"},
+            content=b"space-bytes",
+            headers={"content-type": "image/png"},
+        )
+        assert spaced.status_code in (200, 201)
+        spaced_payload = spaced.json()
+        assert spaced_payload["name"] == "My-photo-final.png"
+        assert spaced_payload["stored_name"].startswith("My-photo-final-")
+        assert client.get(spaced_payload["url"]).content == b"space-bytes"
+
+        for bad_name in ("malware.exe", "", "café.png", "a/b.png", "..bad.png", "x" * 201 + ".png"):
+            bad = client.post(
+                f"/api/maps/{map_id}/attachments",
+                params={"filename": bad_name},
+                content=b"data",
+                headers={"content-type": "image/png"},
+            )
+            assert bad.status_code == 400, bad_name
+        missing_filename = client.post(
+            f"/api/maps/{map_id}/attachments", content=b"data"
+        )
+        assert missing_filename.status_code == 400
+        empty_data = client.post(
+            f"/api/maps/{map_id}/attachments",
+            params={"filename": "empty.png"},
+            content=b"",
+        )
+        assert empty_data.status_code == 400
+        missing_map = client.post(
+            "/api/maps/no-such-map/attachments",
+            params={"filename": "ok.png"},
+            content=b"data",
+        )
+        assert missing_map.status_code == 400
+
+        oversized = client.post(
+            f"/api/maps/{map_id}/attachments",
+            params={"filename": "big.png"},
+            content=b"x" * (MAX_ATTACHMENT_BYTES + 1),
+            headers={"content-type": "image/png"},
+        )
+        assert oversized.status_code == 413
+        attachments_dir = data / "maps" / map_id / "attachments"
+        stored = list(attachments_dir.iterdir())
+        assert all("big-" not in path.name and "empty-" not in path.name for path in stored)
+
+        assert client.get(f"/api/maps/{map_id}/attachments/missing-00000000.png").status_code == 404
+        assert client.get(f"/api/maps/{map_id}/attachments/not-a-stored-name.png").status_code == 404
+        assert client.get(f"/api/maps/{map_id}/attachments/..%2Fmap.md").status_code == 404

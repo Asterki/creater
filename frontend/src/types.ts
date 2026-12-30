@@ -34,6 +34,13 @@ export interface SynthesisResult {
   markdown: string;
 }
 
+export interface Attachment {
+  name: string;
+  stored_name: string;
+  url: string;
+  size: number;
+}
+
 export interface Edge {
   to: string;
   rel: LinkRel;

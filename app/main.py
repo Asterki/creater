@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -24,7 +25,7 @@ from .hermes import (
 from .mcp_server import build_mcp
 from .preferences import Preferences, PreferencesError, export_archive, import_archive
 from .settings import Settings
-from .store import NotFound, Store, StoreError
+from .store import AttachmentTooLarge, NotFound, Store, StoreError, attachment_display_name
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 UI_FALLBACK = (
@@ -75,6 +76,10 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
     @app.exception_handler(NotFound)
     async def not_found_handler(request: Request, exc: NotFound):
         return JSONResponse({"error": str(exc)}, status_code=404)
+
+    @app.exception_handler(AttachmentTooLarge)
+    async def attachment_too_large_handler(request: Request, exc: AttachmentTooLarge):
+        return JSONResponse({"error": str(exc)}, status_code=413)
 
     @app.exception_handler(StoreError)
     async def store_error_handler(request: Request, exc: StoreError):
@@ -326,6 +331,28 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
         except HermesError as exc:
             return JSONResponse({"error": str(exc)}, status_code=exc.status_code)
         return {"ok": True}
+
+    @app.post("/api/maps/{map_id}/attachments")
+    async def upload_attachment(
+        map_id: str, request: Request, filename: str | None = None
+    ):
+        data = await request.body()
+        try:
+            return store.add_attachment(
+                map_id, filename, data, request.headers.get("content-type")
+            )
+        except NotFound as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    @app.get("/api/maps/{map_id}/attachments/{stored_name}")
+    async def download_attachment(map_id: str, stored_name: str):
+        path = store.get_attachment_path(map_id, stored_name)
+        media_type, _ = mimetypes.guess_type(path.name)
+        return FileResponse(
+            path,
+            media_type=media_type or "application/octet-stream",
+            filename=attachment_display_name(stored_name),
+        )
 
     @app.post("/api/maps/{map_id}/package")
     async def package_map(map_id: str):
