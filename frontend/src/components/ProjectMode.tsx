@@ -981,6 +981,7 @@ export function ProjectMode({
                 onSelect={selectNode}
                 collapsedIds={collapsedIds}
                 onToggleCollapse={toggleCollapse}
+                presentation={presentation}
               />
             ) : (
               <GraphCanvas
@@ -1181,6 +1182,7 @@ export function ProjectMode({
                 onChanged={refresh}
                 onError={(message) => showToast(message, "error")}
                 registerFlush={registerEditorFlush}
+                presentation={presentation}
               />
             )}
             <HermesDock

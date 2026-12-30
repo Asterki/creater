@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { MapRecord, NodeSummary } from "../types";
 import { NodeTypeIcon } from "./NodeTypeIcon";
@@ -9,6 +9,7 @@ interface MapOutlineProps {
   onSelect: (nodeId: string) => void;
   collapsedIds: Set<string>;
   onToggleCollapse: (nodeId: string) => void;
+  presentation?: boolean;
 }
 
 export function hiddenDescendantIds(
@@ -49,7 +50,16 @@ export function MapOutline({
   onSelect,
   collapsedIds,
   onToggleCollapse,
+  presentation = false,
 }: MapOutlineProps) {
+  const navRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const element = navRef.current;
+    if (!element) return;
+    if (presentation) element.setAttribute("inert", "");
+    else element.removeAttribute("inert");
+  }, [presentation]);
+
   const nodes = map.nodes;
   const hidden = useMemo(() => hiddenDescendantIds(nodes, collapsedIds), [nodes, collapsedIds]);
   const tree = useMemo(() => {
@@ -144,7 +154,12 @@ export function MapOutline({
   const rows = tree.roots.flatMap((root) => renderRows(root, 0, seen));
 
   return (
-    <nav className="map-outline" aria-label="Map outline">
+    <nav
+      ref={navRef}
+      className={`map-outline${presentation ? " is-presentation-hidden" : ""}`}
+      aria-label="Map outline"
+      aria-hidden={presentation || undefined}
+    >
       <ul className="outline-list">{rows}</ul>
     </nav>
   );

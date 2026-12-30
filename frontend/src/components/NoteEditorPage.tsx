@@ -13,6 +13,7 @@ interface NoteEditorPageProps {
   onChanged: () => void;
   onError: (message: string) => void;
   registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
+  presentation?: boolean;
 }
 
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -31,7 +32,15 @@ export function NoteEditorPage({
   onChanged,
   onError,
   registerFlush,
+  presentation = false,
 }: NoteEditorPageProps) {
+  const pageRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const element = pageRef.current;
+    if (!element) return;
+    if (presentation) element.setAttribute("inert", "");
+    else element.removeAttribute("inert");
+  }, [presentation]);
   const [title, setTitle] = useState(node.title);
   const [body, setBody] = useState(node.body);
   const [preview, setPreview] = useState(false);
@@ -389,7 +398,14 @@ export function NoteEditorPage({
           : "";
 
   return (
-    <div className="note-editor-page" role="dialog" aria-modal="true" aria-label={`Edit ${node.title}`}>
+    <div
+      ref={pageRef}
+      className={`note-editor-page${presentation ? " is-presentation-hidden" : ""}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Edit ${node.title}`}
+      aria-hidden={presentation || undefined}
+    >
       <header className="note-editor-header">
         <button type="button" className="note-editor-back" onClick={() => void flushAndClose()}>
           <ArrowLeft size={16} /> Back to map

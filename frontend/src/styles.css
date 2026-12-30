@@ -3748,7 +3748,9 @@ select {
   display: none;
 }
 
-.side-panel.is-presentation-hidden {
+.side-panel.is-presentation-hidden,
+.map-outline.is-presentation-hidden,
+.note-editor-page.is-presentation-hidden {
   visibility: hidden;
   pointer-events: none;
 }

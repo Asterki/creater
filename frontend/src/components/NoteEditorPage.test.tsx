@@ -92,6 +92,28 @@ describe("NoteEditorPage", () => {
     setMediaDevices(undefined);
   });
 
+  it("marks the editor inert and aria-hidden while presentation is active", () => {
+    const props = {
+      node,
+      onClose: vi.fn(),
+      onChanged: vi.fn(),
+      onError: vi.fn(),
+    };
+    const { rerender, container } = render(<NoteEditorPage {...props} />);
+    const root = container.querySelector(".note-editor-page") as HTMLElement;
+    expect(root).not.toHaveAttribute("inert");
+
+    rerender(<NoteEditorPage {...props} presentation />);
+    expect(root).toHaveAttribute("inert");
+    expect(root).toHaveAttribute("aria-hidden", "true");
+    expect(root).toHaveClass("is-presentation-hidden");
+
+    rerender(<NoteEditorPage {...props} />);
+    expect(root).not.toHaveAttribute("inert");
+    expect(root).not.toHaveAttribute("aria-hidden");
+    expect(root).not.toHaveClass("is-presentation-hidden");
+  });
+
   it("autosaves the note after a typing pause and flushes before closing", async () => {
     const onClose = vi.fn();
     const onError = vi.fn();

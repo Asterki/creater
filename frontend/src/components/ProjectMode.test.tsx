@@ -103,14 +103,25 @@ vi.mock("./SidePanel", () => ({
 vi.mock("./NoteEditorPage", () => ({
   NoteEditorPage: ({
     registerFlush,
+    presentation,
   }: {
     registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
+    presentation?: boolean;
   }) => {
     useEffect(() => {
       registerFlush?.(() => noteMocks.flush());
       return () => registerFlush?.(null);
     }, [registerFlush]);
-    return <div data-testid="note-editor">Note editor</div>;
+    return (
+      <div
+        data-testid="note-editor"
+        data-presentation={presentation ? "true" : "false"}
+        className={presentation ? "is-presentation-hidden" : undefined}
+        aria-hidden={presentation || undefined}
+      >
+        Note editor
+      </div>
+    );
   },
 }));
 
@@ -1146,5 +1157,54 @@ describe("ProjectMode presentation mode", () => {
     fireEvent.keyDown(window, { key: "p" });
     expect(screen.getByRole("banner")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Exit presentation" })).not.toBeInTheDocument();
+  });
+
+  it("makes the outline inert and hidden while presentation is open", async () => {
+    renderProject();
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /^outline$/i }));
+    const outline = document.querySelector(".map-outline") as HTMLElement;
+    expect(outline).toBeInTheDocument();
+    expect(outline).not.toHaveAttribute("inert");
+
+    const presentationButton = screen.getByRole("button", { name: /^presentation$/i });
+    presentationButton.focus();
+    fireEvent.click(presentationButton);
+    expect(screen.getByRole("button", { name: "Exit presentation" })).toHaveFocus();
+    expect(outline).toHaveAttribute("inert");
+    expect(outline).toHaveAttribute("aria-hidden", "true");
+    expect(outline).toHaveClass("is-presentation-hidden");
+    expect(
+      screen.queryByRole("navigation", { name: /map outline/i }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(outline).not.toHaveAttribute("inert");
+    expect(outline).not.toHaveAttribute("aria-hidden");
+    expect(screen.getByRole("navigation", { name: /map outline/i })).toBeInTheDocument();
+    expect(presentationButton).toHaveFocus();
+  });
+
+  it("keeps the editor inert behind presentation and focuses the exit control", async () => {
+    renderProject();
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("select n-root"));
+    await waitFor(() => expect(screen.getByRole("button", { name: /edit note/i })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /edit note/i }));
+    await waitFor(() => expect(screen.getByTestId("note-editor")).toBeInTheDocument());
+
+    const presentationButton = screen.getByRole("button", { name: /^presentation$/i });
+    presentationButton.focus();
+    fireEvent.click(presentationButton);
+    expect(screen.getByRole("button", { name: "Exit presentation" })).toHaveFocus();
+    const editor = screen.getByTestId("note-editor");
+    expect(editor).toHaveAttribute("data-presentation", "true");
+    expect(editor).toHaveAttribute("aria-hidden", "true");
+    expect(editor).toHaveClass("is-presentation-hidden");
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(editor).toHaveAttribute("data-presentation", "false");
+    expect(editor).not.toHaveAttribute("aria-hidden");
+    expect(presentationButton).toHaveFocus();
   });
 });
