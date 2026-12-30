@@ -798,3 +798,167 @@ def test_capture_link_validates_url(tmp_path):
         missing = client.post("/api/capture/link", json={})
         assert missing.status_code == 400
         assert "error" in missing.json()
+
+
+def test_search_all_across_maps_with_filters_and_literal_queries(tmp_path):
+    data = tmp_path / "search-data"
+    app = create_app(Settings(data=data, port=8000, mcp_token=None), store=Store(data))
+    with TestClient(app) as client:
+        solar = client.post(
+            "/api/maps",
+            json={"title": "Solar Storage", "seed": "seed", "tags": ["energy"]},
+        ).json()
+        materials = client.post(
+            "/api/maps",
+            json={"title": "Materials Lab", "seed": "seed", "tags": ["work"]},
+        ).json()
+
+        def add(map_id, **payload):
+            response = client.post(f"/api/maps/{map_id}/nodes", json=payload)
+            assert response.status_code == 200
+            return response.json()
+
+        cooling = add(
+            solar["id"],
+            type="idea",
+            title="Thermal control",
+            body="Improve battery cooling.",
+            parent=None,
+            tags=["Battery", "cooling"],
+        )
+        chemistry = add(
+            solar["id"],
+            type="question",
+            title="Which battery chemistry?",
+            parent=cooling["id"],
+            tags=["chemistry"],
+        )
+        materials_center = add(
+            materials["id"],
+            type="idea",
+            title="Material hub",
+            body="Overview of materials research.",
+            parent=None,
+        )
+        electrolyte = add(
+            materials["id"],
+            type="concept",
+            title="Solid electrolyte",
+            body="Safer cells for battery packs.",
+            parent=materials_center["id"],
+            tags=["materials"],
+        )
+        parked = add(
+            materials["id"],
+            type="concept",
+            title="Battery recycling",
+            parent=materials_center["id"],
+            tags=["materials"],
+        )
+        assert client.patch(
+            f"/api/nodes/{parked['id']}", json={"status": "parked"}
+        ).status_code == 200
+        rejected = add(
+            materials["id"],
+            type="branch",
+            title="Battery rejected idea",
+            body="battery",
+            parent=materials_center["id"],
+        )
+        assert client.patch(
+            f"/api/nodes/{rejected['id']}",
+            json={"status": "rejected", "rejected_reason": "no"},
+        ).status_code == 200
+        literal = add(
+            materials["id"],
+            type="evidence",
+            title="Dot star .* literal",
+            body="Regex [unclosed marker",
+            parent=materials_center["id"],
+            tags=["regex"],
+        )
+
+        found = client.get("/api/search", params={"q": "battery"})
+        assert found.status_code == 200
+        results = found.json()["results"]
+        assert {item["id"] for item in results} == {
+            cooling["id"],
+            chemistry["id"],
+            electrolyte["id"],
+            parked["id"],
+        }
+        maps_by_id = {item["id"]: item for item in client.get("/api/maps").json()}
+        expected = sorted(results, key=lambda item: item["title"].casefold())
+        expected.sort(key=lambda item: maps_by_id[item["map_id"]]["updated"], reverse=True)
+        assert [item["id"] for item in results] == [item["id"] for item in expected]
+        for item in results:
+            assert item["map_title"] == maps_by_id[item["map_id"]]["title"]
+            assert isinstance(item["snippet"], str)
+            assert isinstance(item["tags"], list)
+            assert item["type"] in {
+                "idea",
+                "concept",
+                "question",
+                "decision",
+                "evidence",
+                "branch",
+                "brief",
+                "project",
+            }
+            assert item["status"] in {"active", "answered", "parked", "committed"}
+        cooling_result = next(item for item in results if item["id"] == cooling["id"])
+        assert "battery cooling" in cooling_result["snippet"].casefold()
+
+        # Map title, tag, and body matches; all whitespace terms required with casefold.
+        assert {item["id"] for item in client.get("/api/search", params={"q": "Materials"}).json()["results"]} == {
+            materials_center["id"],
+            electrolyte["id"],
+            parked["id"],
+            literal["id"],
+        }
+        assert [
+            item["id"]
+            for item in client.get("/api/search", params={"q": "COOLING"}).json()["results"]
+        ] == [cooling["id"]]
+        assert [
+            item["id"]
+            for item in client.get("/api/search", params={"q": "  battery   cooling "}).json()["results"]
+        ] == [cooling["id"]]
+
+        # Filters narrow by type, status, and tag.
+        assert [
+            item["id"]
+            for item in client.get(
+                "/api/search", params={"q": "battery", "type": "question"}
+            ).json()["results"]
+        ] == [chemistry["id"]]
+        assert [
+            item["id"]
+            for item in client.get(
+                "/api/search", params={"q": "battery", "status": "parked"}
+            ).json()["results"]
+        ] == [parked["id"]]
+        assert {
+            item["id"]
+            for item in client.get(
+                "/api/search", params={"q": "battery", "tag": "materials"}
+            ).json()["results"]
+        } == {electrolyte["id"], parked["id"]}
+
+        # Empty query is a 200 with no results; invalid filters are 400.
+        assert client.get("/api/search", params={"q": "   "}).json() == {"results": []}
+        assert client.get("/api/search").json() == {"results": []}
+        bad_type = client.get("/api/search", params={"q": "battery", "type": "bogus"})
+        assert bad_type.status_code == 400
+        bad_status = client.get("/api/search", params={"q": "battery", "status": "bogus"})
+        assert bad_status.status_code == 400
+
+        # Regex metacharacters search literally and never crash.
+        assert [
+            item["id"]
+            for item in client.get("/api/search", params={"q": ".*"}).json()["results"]
+        ] == [literal["id"]]
+        assert [
+            item["id"]
+            for item in client.get("/api/search", params={"q": "[unclosed"}).json()["results"]
+        ] == [literal["id"]]

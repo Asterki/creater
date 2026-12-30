@@ -114,6 +114,17 @@ export interface OpenQuestion {
   created: string;
 }
 
+export interface SearchResult {
+  id: string;
+  map_id: string;
+  map_title: string;
+  title: string;
+  snippet: string;
+  type: NodeType;
+  status: NodeStatus;
+  tags: string[];
+}
+
 export interface DecisionSummary {
   id: string;
   title: string;

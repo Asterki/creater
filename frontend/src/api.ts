@@ -15,6 +15,7 @@ import type {
   NodeSummary,
   NodeType,
   OpenQuestion,
+  SearchResult,
   SnapshotDiff,
   SynthesisResult,
   SynthesisStyle,
@@ -89,6 +90,17 @@ export const api = {
     request<MapHealth>(`/api/maps/${encodeURIComponent(mapId)}/health`),
   listQuestions: async () =>
     (await request<{ questions: OpenQuestion[] }>("/api/questions")).questions,
+  search: async (
+    query: string,
+    filters?: { map_id?: string; type?: NodeType; status?: NodeStatus; tag?: string },
+  ) => {
+    const params = new URLSearchParams({ q: query });
+    for (const [key, value] of Object.entries(filters ?? {})) {
+      if (value) params.set(key, value);
+    }
+    return (await request<{ results: SearchResult[] }>(`/api/search?${params.toString()}`))
+      .results;
+  },
   listDecisions: async (mapId: string) =>
     (
       await request<{ decisions: DecisionSummary[] }>(

@@ -144,6 +144,24 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
     async def list_open_questions():
         return {"questions": store.list_open_questions()}
 
+    @app.get("/api/search")
+    async def search_all(
+        q: str = "",
+        map_id: str | None = None,
+        type: str | None = None,
+        status: str | None = None,
+        tag: str | None = None,
+    ):
+        return {
+            "results": store.search_all(
+                q,
+                map_id=map_id or None,
+                node_type=type,
+                status=status,
+                tag=tag,
+            )
+        }
+
     @app.get("/api/maps/{map_id}/decisions")
     async def list_decisions(map_id: str):
         return {"decisions": store.list_decisions(map_id)}

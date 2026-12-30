@@ -43,6 +43,21 @@ def build_mcp(store: Store) -> FastMCP:
         return result(lambda: store.search_nodes(query, map_id))
 
     @server.tool()
+    def search_all(
+        query: str,
+        map_id: str | None = None,
+        node_type: str | None = None,
+        status: str | None = None,
+        tag: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Search across maps with optional map, type, status, and tag filters."""
+        return result(
+            lambda: store.search_all(
+                query, map_id=map_id, node_type=node_type, status=status, tag=tag
+            )
+        )
+
+    @server.tool()
     def get_graveyard(map_id: str) -> list[dict[str, Any]]:
         """List rejected nodes and their reasons."""
         return result(lambda: store.get_graveyard(map_id))

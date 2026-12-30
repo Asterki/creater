@@ -3317,6 +3317,35 @@ select {
   color: var(--on-surface-muted);
 }
 
+/* ---------- Search ---------- */
+
+.search-form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.search-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+.search-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.search-filters .field {
+  flex: 1 1 150px;
+}
+
+.search-result-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* ---------- Revisit ---------- */
 
 .revisit-panel {

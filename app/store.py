@@ -1736,6 +1736,69 @@ class Store:
                         matches.append(_summary(node))
             return matches
 
+    def search_all(
+        self,
+        query: str,
+        *,
+        map_id: str | None = None,
+        node_type: str | None = None,
+        status: str | None = None,
+        tag: str | None = None,
+    ) -> list[dict[str, Any]]:
+        if not isinstance(query, str):
+            raise StoreError("query must be a string")
+        node_type = node_type or None
+        status = status or None
+        tag = tag or None
+        if node_type is not None and node_type not in NODE_TYPES:
+            raise StoreError(f"invalid node type: {node_type}")
+        if status is not None and status not in NODE_STATUSES:
+            raise StoreError(f"invalid node status: {status}")
+        terms = [term.casefold() for term in query.split()]
+        if not terms:
+            return []
+        tag_needle = tag.casefold() if tag is not None else None
+        with self._lock:
+            maps = [self._read_map(map_id)[0]] if map_id else self.list_maps()
+            matches = []
+            for metadata in maps:
+                current_map = metadata["id"]
+                for node in self._read_nodes(current_map):
+                    if node["status"] == "rejected":
+                        continue
+                    if node_type is not None and node["type"] != node_type:
+                        continue
+                    if status is not None and node["status"] != status:
+                        continue
+                    tags = list(node.get("tags") or [])
+                    if tag_needle is not None and not any(
+                        str(item).casefold() == tag_needle for item in tags
+                    ):
+                        continue
+                    haystack = "\n".join(
+                        [node["title"], str(node.get("body", "")), metadata["title"], *tags]
+                    ).casefold()
+                    if not all(term in haystack for term in terms):
+                        continue
+                    matches.append(
+                        {
+                            "id": node["id"],
+                            "map_id": current_map,
+                            "map_title": metadata["title"],
+                            "title": node["title"],
+                            "snippet": _summary(node)["snippet"],
+                            "type": node["type"],
+                            "status": node["status"],
+                            "tags": tags,
+                            "_updated": str(metadata.get("updated") or ""),
+                        }
+                    )
+            matches.sort(key=lambda item: (item["title"].casefold(), item["id"]))
+            matches.sort(key=lambda item: item["_updated"], reverse=True)
+            for item in matches:
+                item.pop("_updated")
+            return matches
+
     def get_graveyard(self, map_id: str) -> list[dict[str, Any]]:
         with self._lock:
             self._read_map(map_id)

@@ -67,6 +67,7 @@ function renderHome() {
   const onOpenMap = vi.fn();
   const onOpenSettings = vi.fn();
   const onOpenQuestions = vi.fn();
+  const onOpenSearch = vi.fn();
   const onOpenCapture = vi.fn();
   render(
     <Home
@@ -74,12 +75,13 @@ function renderHome() {
       onOpenMap={onOpenMap}
       onOpenSettings={onOpenSettings}
       onOpenQuestions={onOpenQuestions}
+      onOpenSearch={onOpenSearch}
       onOpenCapture={onOpenCapture}
       theme="dark"
       onToggleTheme={vi.fn()}
     />,
   );
-  return { onOpenMap, onOpenSettings, onOpenQuestions, onOpenCapture };
+  return { onOpenMap, onOpenSettings, onOpenQuestions, onOpenSearch, onOpenCapture };
 }
 
 describe("Home map creation", () => {
@@ -276,6 +278,19 @@ describe("Home questions", () => {
     await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
     fireEvent.click(screen.getByRole("button", { name: /questions/i }));
     expect(onOpenQuestions).toHaveBeenCalled();
+  });
+});
+
+describe("Home search", () => {
+  beforeEach(() => {
+    resetApi();
+  });
+
+  it("opens the global search page from the landing header", async () => {
+    const { onOpenSearch } = renderHome();
+    await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: /search/i }));
+    expect(onOpenSearch).toHaveBeenCalled();
   });
 });
 

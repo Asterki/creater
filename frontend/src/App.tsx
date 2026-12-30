@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Home } from "./components/Home";
 import { SettingsPage } from "./components/SettingsPage";
 import { QuestionsPage } from "./components/QuestionsPage";
+import { SearchPage } from "./components/SearchPage";
 import { ProjectMode } from "./components/ProjectMode";
 import { QuickCaptureDialog } from "./components/QuickCaptureDialog";
 import { applyTheme, getInitialTheme, type Theme } from "./theme";
@@ -11,7 +12,7 @@ interface ActiveProject {
   focusNodeId?: string;
 }
 
-type AppView = "home" | "settings" | "questions";
+type AppView = "home" | "settings" | "questions" | "search";
 
 export default function App() {
   const [active, setActive] = useState<ActiveProject | null>(null);
@@ -100,6 +101,15 @@ export default function App() {
     );
   }
 
+  if (view === "search") {
+    return (
+      <SearchPage
+        onBack={() => setView("home")}
+        onOpenResult={openMap}
+      />
+    );
+  }
+
   return (
     <>
       <Home
@@ -107,6 +117,7 @@ export default function App() {
         onOpenMap={openMap}
         onOpenSettings={() => setView("settings")}
         onOpenQuestions={() => setView("questions")}
+        onOpenSearch={() => setView("search")}
         onOpenCapture={() => setQuickCaptureOpen(true)}
         theme={theme}
         onToggleTheme={toggleTheme}
