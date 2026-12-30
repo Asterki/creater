@@ -333,6 +333,25 @@ export function NoteEditorPage({
     [insertMarkdown, node.map, reportActionError],
   );
 
+  const handleSketch = useCallback(
+    async (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = "";
+      if (!file) return;
+      setActionError(null);
+      setBusyAction("sketch");
+      try {
+        const attachment = await api.uploadAttachment(node.map, file);
+        insertMarkdown(`![Sketch](${attachment.url})`);
+      } catch (error) {
+        reportActionError(errorMessage(error));
+      } finally {
+        if (mountedRef.current) setBusyAction(null);
+      }
+    },
+    [insertMarkdown, node.map, reportActionError],
+  );
+
   const submitLink = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
@@ -439,6 +458,17 @@ export function NoteEditorPage({
                 className="sr-only"
                 disabled={busy}
                 onChange={(event) => void handleAttach(event)}
+              />
+            </label>
+            <label className="button secondary small note-editor-attach">
+              Sketch image
+              <input
+                type="file"
+                accept="image/*"
+                aria-label="Sketch image"
+                className="sr-only"
+                disabled={busy}
+                onChange={(event) => void handleSketch(event)}
               />
             </label>
             <button

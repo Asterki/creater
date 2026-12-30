@@ -67,17 +67,19 @@ function renderHome() {
   const onOpenMap = vi.fn();
   const onOpenSettings = vi.fn();
   const onOpenQuestions = vi.fn();
+  const onOpenCapture = vi.fn();
   render(
     <Home
       eventTick={0}
       onOpenMap={onOpenMap}
       onOpenSettings={onOpenSettings}
       onOpenQuestions={onOpenQuestions}
+      onOpenCapture={onOpenCapture}
       theme="dark"
       onToggleTheme={vi.fn()}
     />,
   );
-  return { onOpenMap, onOpenSettings, onOpenQuestions };
+  return { onOpenMap, onOpenSettings, onOpenQuestions, onOpenCapture };
 }
 
 describe("Home map creation", () => {
@@ -274,6 +276,19 @@ describe("Home questions", () => {
     await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
     fireEvent.click(screen.getByRole("button", { name: /questions/i }));
     expect(onOpenQuestions).toHaveBeenCalled();
+  });
+});
+
+describe("Home capture", () => {
+  beforeEach(() => {
+    resetApi();
+  });
+
+  it("opens quick capture from the landing header", async () => {
+    const { onOpenCapture } = renderHome();
+    await waitFor(() => expect(api.listMaps).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: /capture/i }));
+    expect(onOpenCapture).toHaveBeenCalled();
   });
 });
 

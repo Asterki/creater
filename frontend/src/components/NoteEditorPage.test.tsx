@@ -211,6 +211,42 @@ describe("NoteEditorPage", () => {
     });
   });
 
+  it("uploads a sketch image and inserts a Sketch embed then autosaves", async () => {
+    vi.mocked(api.uploadAttachment).mockResolvedValue({
+      name: "sketch.png",
+      stored_name: "sketch-abcd1234.png",
+      url: "/api/maps/map/attachments/sketch-abcd1234.png",
+      size: 4,
+    });
+    render(
+      <NoteEditorPage node={node} onClose={vi.fn()} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+
+    const note = screen.getByLabelText(/note/i);
+    fireEvent.change(note, { target: { value: "Sketch:\n" } });
+    const file = new File(["img"], "photo.jpg", { type: "image/jpeg" });
+    const input = screen.getByLabelText("Sketch image");
+    fireEvent.change(input, { target: { files: [file] } });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(api.uploadAttachment).toHaveBeenCalledWith("map", file);
+    expect((input as HTMLInputElement).value).toBe("");
+    expect(note).toHaveValue(
+      "Sketch:\n![Sketch](/api/maps/map/attachments/sketch-abcd1234.png)",
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(700);
+    });
+    expect(api.patchNode).toHaveBeenCalledWith("n-abc123", {
+      title: "Streak counter",
+      body: "Sketch:\n![Sketch](/api/maps/map/attachments/sketch-abcd1234.png)",
+      draft: false,
+    });
+  });
+
   it("uploads a non-image file as a normal markdown link", async () => {
     vi.mocked(api.uploadAttachment).mockResolvedValue({
       name: "notes.pdf",

@@ -109,6 +109,33 @@ the rest of Creater stays fully usable. Tool approvals are surfaced as
   the side panel. Accept clears the draft flag; Discard deletes the node and
   reports API errors (such as nodes with children).
 
+## Capture, attachments, and visual notes
+
+- **Attachments** — **Attach file** in the note editor uploads through
+  `POST /api/maps/{map_id}/attachments?filename=...` (raw body, max 25 MB,
+  ASCII filename up to 200 characters, no path separators). Allowed extensions:
+  `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg`, `.pdf`, `.txt`, `.md`,
+  `.json`, `.mp3`, `.webm`, `.wav`, `.m4a`. Files live under
+  `maps/<map_id>/attachments/` and are served at
+  `GET /api/maps/{map_id}/attachments/{stored_name}`; images insert
+  `![name](url)` and other files insert `[name](url)`.
+- **Link capture** — **Add link** posts `{url}` to `POST /api/capture/link`,
+  which returns `{url, title, description}`, and inserts `[title](url)` with the
+  description excerpt on a following line when present.
+- **Voice memos** — where the browser supports `MediaRecorder` and
+  `getUserMedia`, **Voice memo** records audio, uploads it as a WebM attachment,
+  and inserts `[Voice memo](url)`.
+- **Sketch notes** — **Sketch image** in the note editor toolbar uploads an
+  image through the same attachment pipeline and inserts `![Sketch](url)` at the
+  cursor; it renders in preview and can also live in any note titled `Sketch`
+  via the normal Add child workflow (no new node type).
+- **Quick capture** — **Capture** in the landing header, or
+  `Ctrl/Cmd+Shift+K` on the landing page or in project mode when focus is not in
+  an input, textarea, select, or editable field, opens quick capture. An idea is
+  required; the optional title wins when present, otherwise the title is derived
+  from the idea. Capturing creates a shaping map tagged `inbox` and opens it;
+  Cancel or Escape closes without creating anything.
+
 ## Relations, tags, and map health
 
 - **Link relations** — the canvas link bar offers sentence-case buttons for the

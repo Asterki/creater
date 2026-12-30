@@ -3,6 +3,7 @@ import { Home } from "./components/Home";
 import { SettingsPage } from "./components/SettingsPage";
 import { QuestionsPage } from "./components/QuestionsPage";
 import { ProjectMode } from "./components/ProjectMode";
+import { QuickCaptureDialog } from "./components/QuickCaptureDialog";
 import { applyTheme, getInitialTheme, type Theme } from "./theme";
 
 interface ActiveProject {
@@ -17,6 +18,7 @@ export default function App() {
   const [eventTick, setEventTick] = useState(0);
   const [view, setView] = useState<AppView>("home");
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
+  const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
 
   useEffect(() => {
     applyTheme(theme);
@@ -49,18 +51,33 @@ export default function App() {
     setTheme((current) => (current === "dark" ? "light" : "dark"));
   }, []);
 
+  const handleCaptured = useCallback(
+    (mapId: string) => {
+      setQuickCaptureOpen(false);
+      openMap(mapId);
+    },
+    [openMap],
+  );
+
   if (active) {
     return (
-      <ProjectMode
-        key={active.mapId}
-        mapId={active.mapId}
-        initialNodeId={active.focusNodeId}
-        eventTick={eventTick}
-        onExit={exitMap}
-        onOpenMap={openMap}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-      />
+      <>
+        <ProjectMode
+          key={active.mapId}
+          mapId={active.mapId}
+          initialNodeId={active.focusNodeId}
+          eventTick={eventTick}
+          onExit={exitMap}
+          onOpenMap={openMap}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+        <QuickCaptureDialog
+          open={quickCaptureOpen}
+          onOpenChange={setQuickCaptureOpen}
+          onCreated={handleCaptured}
+        />
+      </>
     );
   }
 
@@ -84,13 +101,21 @@ export default function App() {
   }
 
   return (
-    <Home
-      eventTick={eventTick}
-      onOpenMap={openMap}
-      onOpenSettings={() => setView("settings")}
-      onOpenQuestions={() => setView("questions")}
-      theme={theme}
-      onToggleTheme={toggleTheme}
-    />
+    <>
+      <Home
+        eventTick={eventTick}
+        onOpenMap={openMap}
+        onOpenSettings={() => setView("settings")}
+        onOpenQuestions={() => setView("questions")}
+        onOpenCapture={() => setQuickCaptureOpen(true)}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
+      <QuickCaptureDialog
+        open={quickCaptureOpen}
+        onOpenChange={setQuickCaptureOpen}
+        onCreated={handleCaptured}
+      />
+    </>
   );
 }

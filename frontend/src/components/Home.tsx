@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { ArrowRight, ChevronDown, CircleHelp, LoaderCircle, Plus, Settings } from "lucide-react";
+import { ArrowRight, ChevronDown, CircleHelp, Inbox, LoaderCircle, Plus, Settings } from "lucide-react";
 import { api, errorMessage } from "../api";
 import { deriveTitle, formatDate } from "../lib/format";
 import { MAP_TEMPLATES, applyTemplate } from "../lib/templates";
@@ -75,6 +75,7 @@ interface HomeProps {
   onOpenMap: (mapId: string, focusNodeId?: string) => void;
   onOpenSettings: () => void;
   onOpenQuestions: () => void;
+  onOpenCapture: () => void;
   theme: Theme;
   onToggleTheme: () => void;
 }
@@ -84,6 +85,7 @@ export function Home({
   onOpenMap,
   onOpenSettings,
   onOpenQuestions,
+  onOpenCapture,
   theme,
   onToggleTheme,
 }: HomeProps) {
@@ -191,6 +193,10 @@ export function Home({
           <h1 className="home-brand-name">Creater</h1>
         </div>
         <div className="home-topbar-actions">
+          <button type="button" className="button secondary small" onClick={onOpenCapture}>
+            <Inbox size={15} />
+            Capture
+          </button>
           <button type="button" className="button secondary small" onClick={onOpenQuestions}>
             <CircleHelp size={15} />
             Questions

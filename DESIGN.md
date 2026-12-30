@@ -82,7 +82,7 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
 ## Layout
 
 - **Home:** 52px sticky top bar with the node mark, "Creater" wordmark,
-  Questions, Settings and theme toggle on the subtle surface. The workspace is
+  Capture, Questions, Settings and theme toggle on the subtle surface. The workspace is
   a centered single column on the dot-grid canvas: a large two-line "What are
   we creating today?" heading, a root-node idea composer with connector ports
   and an options disclosure containing a **Template** select (None, Decision,
@@ -138,8 +138,14 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   edge.
 - **Full-page note editor:** Edit note opens a fixed full-viewport editor with
   Back to map, title, Markdown write/preview, and `Saving…`/`Saved` state.
-  Autosave debounces 700ms and flushes on Back, Escape, visibility change and
-  unmount; a failed save keeps the draft open with Retry save.
+  A compact toolbar offers Attach file, Sketch image, Add link, and Voice memo;
+  actions upload or capture through the API and insert Markdown at the cursor,
+  with action errors shown separately from save state. Attach and Sketch images
+  upload attachments (images embed, other files link); Add link inserts the
+  fetched title and description excerpt; Voice memo records and uploads audio
+  where supported. Autosave debounces 700ms and flushes on Back, Escape,
+  visibility change and unmount; a failed save keeps the draft open with Retry
+  save.
 - **Canvas linking and motion:** Link puts the canvas in link mode; clicking a
   target node shows sentence-case relation buttons for the full vocabulary
   (leads to, depends on, blocks, supports, answers, source of, opposes,
@@ -171,7 +177,12 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   error states, while Restore confirms before replacing the map. Undo/Redo
   live in the project top bar as icon+label buttons; `Ctrl/Cmd+Z` undoes and
   `Shift+Ctrl/Cmd+Z` redoes when focus is not in a text field and the note
-  editor is closed.
+  editor is closed. The **Quick capture** dialog is a compact modal with an
+  optional Title, a required idea textarea, an inline validation error, and
+  Capture/Cancel actions; it creates a shaping map tagged `inbox` and opens it.
+  Escape, Cancel, or the scrim closes it, focus starts in the idea field, and
+  `Ctrl/Cmd+Shift+K` opens it from the landing page or project mode unless focus
+  is in an input, textarea, select, or editable field.
 - **Revisit panel:** sits below Maps and reuses map-list/question-row styling.
   Question rows show map title, question title, and snippet and open the map
   at that node; parked map rows open the map.
