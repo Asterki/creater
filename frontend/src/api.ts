@@ -10,6 +10,8 @@ import type {
   MapSnapshot,
   MapStatus,
   MapSummary,
+  NodeColor,
+  NodeIcon,
   NodeRecord,
   NodeStatus,
   NodeSummary,
@@ -184,6 +186,8 @@ export const api = {
     parent?: string | null;
     edges?: { to: string; rel: LinkRel }[];
     draft?: boolean;
+    color?: NodeColor;
+    icon?: NodeIcon;
   }) =>
     request<NodeRecord>(`/api/maps/${encodeURIComponent(mapId)}/nodes`, {
       method: "POST",

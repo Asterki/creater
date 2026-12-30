@@ -108,14 +108,29 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   question rows showing map title, title, and wrapping snippet. Rows open the
   map with that question selected; the empty state reads `No open questions.`
 - **Project mode:** 52px top bar (back, map title, status select, Graveyard,
-  Map health, Decisions, Synthesize, Package, Fork, History, Undo, Redo, Think
-  menu, Hermes, theme toggle); full-bleed graph canvas below; 420px right side
-  panel for node details; dialogs overlay the canvas. The Think menu is a
-  raised surface with border, 6px radius and `--shadow-md`.
+  Outline, Map health, Decisions, Synthesize, Package, Fork, History, Undo,
+  Redo, Think menu, Hermes, Presentation, theme toggle); full-bleed graph canvas
+  below; 420px right side panel for node details; dialogs overlay the canvas.
+  The Think menu is a raised surface with border, 6px radius and `--shadow-md`.
 - **Mobile project mode (<= 720px):** top bar wraps the map title under the
   controls; button labels collapse to icons; the side panel fills the viewport.
 - The canvas uses a themed dot grid as spatial reference. Parent edges are solid
   neutral lines; cross-links are curved accent dashed edges with a labelled chip.
+- **Canvas craft and accessibility:** **Outline** (or `o`) replaces the canvas
+  with a bordered, token-row tree of the map with indented rows, type icons,
+  child counts, and collapse chevrons; the canvas itself shows matching
+  chevron buttons on nodes with children. Collapse hides descendants in both
+  views without mutating data. Arrow keys move selection by direction; Enter
+  selects/links and Space toggles multi-select; shift-click also toggles
+  selection and shows the bottom-center bulk-action bar (count, Set active, Set
+  parked, Commit, Delete, Clear selection). A bottom-left SVG minimap with
+  token strokes shows node dots and an accent viewport rectangle; click/drag or
+  arrow/Enter keys pan without changing zoom, and it is focusable with a visible
+  focus ring. **Presentation** (or `p`) opens a full-canvas subtle-surface
+  overlay with a large title and Markdown body; Exit presentation and Escape
+  return, background chrome is hidden and inert, and focus is restored. Minimap,
+  presentation animation, and transitions respect reduced motion; the minimap
+  hides at `<=720px`.
 
 ## Components
 
@@ -124,7 +139,9 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   fill red only when confirmed. One primary action per region.
 - **Side panel actions:** quick action buttons under the node title (Edit note,
   Add child, Link, Answer, Park/Resume, Commit, Reject, Delete). Type is a grid
-  of icon+label buttons, not a dropdown; status changes are direct buttons.
+  of icon+label buttons, not a dropdown; status changes are direct buttons. An
+  **Appearance** section offers labelled Color and Icon selects (token-based
+  node accents; defaults neutral/default) that patch the node and refresh it.
   Draft nodes show an **Accept draft** / **Discard draft** review row above the
   quick actions, and a **Think** section offers node thinking moves as direct
   secondary buttons. A compact tags row under the title and node id shows tag
@@ -145,7 +162,11 @@ shadows and the dialog scrim so every rule resolves correctly in both themes.
   The root idea gets a stronger center border. Selected nodes use an accent
   ring; drafts use a dashed amber border; rejected nodes are muted, dashed red
   and reveal their reason on hover or focus; answered nodes get a green left
-  edge.
+  edge. Color overrides apply token-based border/icon accents from the fixed
+  Primer-style palette (neutral, green, blue, purple, amber, red) while keeping
+  state borders distinguishable; Icon overrides swap the type glyph for the
+  chosen icon. Nodes with children show a compact collapse chevron button that
+  never replaces state border styling.
 - **Full-page note editor:** Edit note opens a fixed full-viewport editor with
   Back to map, title, Markdown write/preview, and `Saving…`/`Saved` state.
   A compact toolbar offers Attach file, Sketch image, Add link, and Voice memo;

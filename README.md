@@ -228,7 +228,7 @@ the rest of Creater stays fully usable. Tool approvals are surfaced as
 - **Compare** — **Compare** on a checkpoint shows Added, Removed, and Changed
   sections against the current map: added and removed list full node titles,
   and changed lists the current title plus changed fields (title, body, type,
-  status, tags, parent, edges, position). Order-only changes to tags or links
+  status, tags, color, icon, parent, edges, position). Order-only changes to tags or links
   are not reported as differences. Available at `GET
   /api/maps/{map_id}/snapshots/{snapshot_id}/compare`.
 - **Undo/redo** — **Undo** and **Redo** in the project top bar, or
@@ -294,3 +294,41 @@ commits; attach a remote later for backup. See `docs/handoff/03-architecture.md`
   parked maps. **Shuffle** requests a new seed and disables while loading.
   Available at `GET /api/rediscovery?limit=&seed=` (returns `{pair, revisit}`,
   limit 1–20, default 6) and through the MCP `rediscovery` tool.
+
+## Canvas craft and accessibility
+
+- **Node appearance** — the side panel's Appearance section offers Color
+  (`neutral`, `green`, `blue`, `purple`, `amber`, `red`) and Icon (`default`,
+  `lightbulb`, `question`, `decision`, `evidence`, `branch`, `star`, `flag`)
+  selects. Values persist as node frontmatter `color`/`icon`; older files
+  missing or containing invalid values fall back to `neutral`/`default`, while
+  invalid writes return 400. REST node add/update (`POST
+  /api/maps/{map_id}/nodes`, `PATCH /api/nodes/{node_id}`) and MCP `add_node`
+  and `update_node` accept optional `color`/`icon`.
+- **Outline view** — **Outline** in the project top bar, or the `o` shortcut,
+  replaces the canvas with an indented tree of the map showing type icons,
+  titles, direct child counts, and collapse controls; selecting a row selects
+  that node. The shortcut is ignored before map data loads, during
+  presentation, in typing fields/contentEditable, and while a dialog is open.
+- **Branch collapse** — chevrons on nodes with children and in the outline hide
+  or reveal descendants across both views. Collapse is view-only and never
+  changes stored parents, positions, or data; collapsing a selected node moves
+  selection to the nearest visible ancestor.
+- **Keyboard navigation** — focus the canvas or a node card and use arrow keys
+  to select the nearest node in that direction; Enter selects (or completes a
+  link target) and Space toggles multi-select. Navigation keys are ignored while
+  typing or when a dialog is open.
+- **Multi-select and bulk actions** — shift-click or Space toggles nodes in a
+  selection; with more than one selected, the bulk-action bar offers **Set
+  active**, **Set parked**, **Commit**, **Delete** (with confirmation; skips the
+  center idea and nodes with children), and **Clear selection**, reporting
+  partial failures in a toast.
+- **Minimap** — shown at the bottom-left when at least two nodes are visible;
+  click or drag pans the canvas while preserving zoom, and it is keyboard
+  reachable with arrow keys and Enter. Hidden on mobile widths (`<=720px`) and
+  during presentation.
+- **Presentation mode** — **Presentation** in the project top bar or `p`
+  toggles a focused, large Markdown view of the selected node (falling back to
+  the center root). Topbar, side panel, outline/editor, minimap, and controls
+  are hidden and made `inert` without losing panel scroll; **Exit
+  presentation**, Escape, or `p` exits and restores focus to the prior control.

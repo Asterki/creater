@@ -140,6 +140,40 @@ describe("CanvasMinimap", () => {
     expect(next.height).toBeCloseTo(initial.height / 2);
   });
 
+  it("is keyboard reachable and pans with arrow keys and Enter", () => {
+    const onPanTo = vi.fn();
+    render(
+      <CanvasMinimap
+        nodes={nodes}
+        positions={positions}
+        transform={transform}
+        viewport={viewport}
+        onPanTo={onPanTo}
+      />,
+    );
+    const minimap = screen.getByRole("img", { name: "Map minimap" });
+    expect(minimap).toHaveAttribute("tabindex", "0");
+    minimap.focus();
+    expect(minimap).toHaveFocus();
+
+    fireEvent.keyDown(minimap, { key: "ArrowRight" });
+    expect(onPanTo).toHaveBeenCalledTimes(1);
+    const right = onPanTo.mock.calls[0][0] as { x: number; y: number };
+    expect(right.x).toBeCloseTo(564);
+    expect(right.y).toBeCloseTo(350);
+
+    fireEvent.keyDown(minimap, { key: "ArrowDown" });
+    const down = onPanTo.mock.calls[1][0] as { x: number; y: number };
+    expect(down.x).toBeCloseTo(500);
+    expect(down.y).toBeCloseTo(398);
+
+    fireEvent.keyDown(minimap, { key: "Enter" });
+    expect(onPanTo).toHaveBeenCalledTimes(3);
+    const center = onPanTo.mock.calls[2][0] as { x: number; y: number };
+    expect(center.x).toBeCloseTo(120);
+    expect(center.y).toBeCloseTo(40);
+  });
+
   it("stops pointer events from bubbling to the canvas", () => {
     const onParentDown = vi.fn();
     const onParentMove = vi.fn();

@@ -104,8 +104,10 @@ export function ProjectMode({
   const selectedIdRef = useRef<string | null>(null);
   const selectedIdsRef = useRef<Set<string>>(new Set());
   const [presentation, setPresentation] = useState(false);
+  const presentationButtonRef = useRef<HTMLButtonElement | null>(null);
   const exitPresentationRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const presentedRef = useRef(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [nodeDetail, setNodeDetail] = useState<NodeRecord | null>(null);
@@ -150,6 +152,14 @@ export function ProjectMode({
   const detailTargetId = selectedId ?? (presentation ? centerRootId : null);
 
   const refresh = useCallback(() => setLocalTick((tick) => tick + 1), []);
+
+  const openPresentation = useCallback(() => {
+    const active = document.activeElement;
+    previousFocusRef.current =
+      active instanceof HTMLElement && active !== document.body ? active : null;
+    presentedRef.current = true;
+    setPresentation(true);
+  }, []);
 
   const showToast = useCallback((message: string, kind: ToastState["kind"] = "info") => {
     setToast({ message, kind });
@@ -497,14 +507,15 @@ export function ProjectMode({
 
   useEffect(() => {
     if (presentation) {
-      const active = document.activeElement;
-      previousFocusRef.current = active instanceof HTMLElement ? active : null;
       exitPresentationRef.current?.focus();
       return;
     }
+    if (!presentedRef.current) return;
+    presentedRef.current = false;
     const previous = previousFocusRef.current;
     previousFocusRef.current = null;
     if (previous && previous.isConnected) previous.focus();
+    else presentationButtonRef.current?.focus();
   }, [presentation]);
 
   useEffect(() => {
@@ -515,16 +526,18 @@ export function ProjectMode({
       if (isTypingTarget(event.target)) return;
       if (shortcutBlocked || hasOpenDialog()) return;
       event.preventDefault();
-      setPresentation((open) => !open);
+      if (presentation) setPresentation(false);
+      else openPresentation();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mapData, shortcutBlocked]);
+  }, [mapData, presentation, shortcutBlocked, openPresentation]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       if (event.key.toLowerCase() !== "o") return;
+      if (!mapData || presentation) return;
       const target = event.target;
       if (target instanceof HTMLElement) {
         const tag = target.tagName;
@@ -550,7 +563,7 @@ export function ProjectMode({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [shortcutBlocked]);
+  }, [mapData, presentation, shortcutBlocked]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -939,8 +952,9 @@ export function ProjectMode({
             <span>Hermes</span>
           </button>
           <button
+            ref={presentationButtonRef}
             className="topbar-button presentation-toggle"
-            onClick={() => setPresentation(true)}
+            onClick={openPresentation}
             title="Presentation mode"
             disabled={!mapData}
           >

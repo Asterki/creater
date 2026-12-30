@@ -1,4 +1,8 @@
-import { useRef, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useRef,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import type { NodeSummary, Point } from "../types";
 
 interface CanvasMinimapProps {
@@ -12,6 +16,13 @@ interface CanvasMinimapProps {
 const MAP_WIDTH = 180;
 const MAP_HEIGHT = 120;
 const PADDING = 200;
+const KEYBOARD_PAN_FRACTIONS: Record<string, readonly [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+const KEYBOARD_PAN_STEP = 0.1;
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
@@ -103,6 +114,23 @@ export function CanvasMinimap({
   const viewportWidth = Math.max(0, viewport.width) / zoom;
   const viewportHeight = Math.max(0, viewport.height) / zoom;
 
+  const handleKeyDown = (event: ReactKeyboardEvent<SVGSVGElement>) => {
+    const direction = KEYBOARD_PAN_FRACTIONS[event.key];
+    if (!direction && event.key !== "Enter") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (direction) {
+      const centerX = worldLeft + viewportWidth / 2;
+      const centerY = worldTop + viewportHeight / 2;
+      onPanTo({
+        x: centerX + direction[0] * boundsWidth * KEYBOARD_PAN_STEP,
+        y: centerY + direction[1] * boundsHeight * KEYBOARD_PAN_STEP,
+      });
+    } else {
+      onPanTo({ x: minX + boundsWidth / 2, y: minY + boundsHeight / 2 });
+    }
+  };
+
   return (
     <svg
       ref={svgRef}
@@ -111,6 +139,8 @@ export function CanvasMinimap({
       preserveAspectRatio="none"
       role="img"
       aria-label="Map minimap"
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerEnd}

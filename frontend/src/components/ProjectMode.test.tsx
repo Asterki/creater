@@ -50,7 +50,11 @@ vi.mock("./GraphCanvas", () => ({
     onLinkTarget?: (id: string) => void;
     linkSourceId?: string | null;
     presentation?: boolean;
-  }) => (
+  }) => {
+    useEffect(() => {
+      if (presentation) (document.activeElement as HTMLElement | null)?.blur();
+    }, [presentation]);
+    return (
     <div
       data-testid="graph-canvas"
       data-selected-id={selectedId ?? ""}
@@ -68,7 +72,8 @@ vi.mock("./GraphCanvas", () => ({
         </span>
       ))}
     </div>
-  ),
+    );
+  },
 }));
 
 vi.mock("./SidePanel", () => ({
@@ -713,6 +718,25 @@ describe("ProjectMode outline and collapse", () => {
     expect(screen.getByRole("navigation", { name: /map outline/i })).toBeInTheDocument();
   });
 
+  it("ignores o before map data loads and while presentation is active", async () => {
+    vi.mocked(api.getMap).mockReturnValue(new Promise<MapRecord>(() => undefined));
+    const { unmount } = renderProject();
+    fireEvent.keyDown(window, { key: "o" });
+    expect(screen.getByRole("banner")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: /map outline/i })).not.toBeInTheDocument();
+    unmount();
+
+    vi.mocked(api.getMap).mockReset().mockResolvedValue(structuredClone(map));
+    renderProject();
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    fireEvent.keyDown(window, { key: "p" });
+    expect(screen.getByRole("button", { name: "Exit presentation" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "o" });
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByTestId("graph-canvas")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: /map outline/i })).not.toBeInTheDocument();
+  });
+
   it("moves selection to the visible ancestor when a selected node is collapsed", async () => {
     renderProject();
     await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
@@ -1206,5 +1230,17 @@ describe("ProjectMode presentation mode", () => {
     expect(editor).toHaveAttribute("data-presentation", "false");
     expect(editor).not.toHaveAttribute("aria-hidden");
     expect(presentationButton).toHaveFocus();
+  });
+
+  it("captures focus before background chrome becomes inert and restores it", async () => {
+    renderProject();
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    const selectButton = screen.getByText("select n-root");
+    selectButton.focus();
+
+    fireEvent.keyDown(window, { key: "p" });
+    expect(screen.getByRole("button", { name: "Exit presentation" })).toHaveFocus();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(selectButton).toHaveFocus();
   });
 });
