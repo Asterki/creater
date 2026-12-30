@@ -1,0 +1,124 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { NodeSummary } from "../types";
+import { CanvasMinimap } from "./CanvasMinimap";
+
+function node(id: string, parent: string | null = null): NodeSummary {
+  return {
+    id,
+    map: "map",
+    type: parent ? "concept" : "idea",
+    status: "active",
+    title: id,
+    snippet: "",
+    parent,
+    edges: [],
+    draft: false,
+    pos: [0, 0],
+    tags: [],
+    color: "neutral",
+    icon: "default",
+  };
+}
+
+const nodes = [node("root"), node("child", "root")];
+const positions = { root: { x: 0, y: 0 }, child: { x: 240, y: 80 } };
+const transform = { x: 0, y: 0, k: 1 };
+const viewport = { width: 1000, height: 700 };
+
+describe("CanvasMinimap", () => {
+  it("renders nothing when there are no nodes", () => {
+    const { container } = render(
+      <CanvasMinimap
+        nodes={[]}
+        positions={{}}
+        transform={transform}
+        viewport={viewport}
+        onPanTo={vi.fn()}
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("renders a labeled minimap with a viewport indicator", () => {
+    const { container } = render(
+      <CanvasMinimap
+        nodes={nodes}
+        positions={positions}
+        transform={transform}
+        viewport={viewport}
+        onPanTo={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("img", { name: "Map minimap" })).toBeInTheDocument();
+    expect(container.querySelector(".minimap-viewport")).toBeInTheDocument();
+    expect(container.querySelectorAll(".minimap-node")).toHaveLength(2);
+  });
+
+  it("calls onPanTo with finite world points on pointer down and drag", () => {
+    const onPanTo = vi.fn();
+    render(
+      <CanvasMinimap
+        nodes={nodes}
+        positions={positions}
+        transform={transform}
+        viewport={viewport}
+        onPanTo={onPanTo}
+      />,
+    );
+    const minimap = screen.getByRole("img", { name: "Map minimap" });
+    vi.spyOn(minimap, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: 180,
+      bottom: 120,
+      width: 180,
+      height: 120,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    fireEvent.pointerDown(minimap, { button: 0, pointerId: 1, clientX: 90, clientY: 60 });
+    expect(onPanTo).toHaveBeenCalled();
+    const first = onPanTo.mock.calls[0][0] as { x: number; y: number };
+    expect(Number.isFinite(first.x)).toBe(true);
+    expect(Number.isFinite(first.y)).toBe(true);
+
+    fireEvent.pointerMove(minimap, { pointerId: 1, clientX: 120, clientY: 70 });
+    expect(onPanTo.mock.calls.length).toBeGreaterThan(1);
+    const last = onPanTo.mock.calls[onPanTo.mock.calls.length - 1][0] as {
+      x: number;
+      y: number;
+    };
+    expect(Number.isFinite(last.x)).toBe(true);
+    expect(Number.isFinite(last.y)).toBe(true);
+    expect(last.x).not.toBe(first.x);
+
+    fireEvent.pointerUp(minimap, { pointerId: 1, clientX: 120, clientY: 70 });
+    const calls = onPanTo.mock.calls.length;
+    fireEvent.pointerMove(minimap, { pointerId: 1, clientX: 150, clientY: 70 });
+    expect(onPanTo.mock.calls.length).toBe(calls);
+  });
+
+  it("stops pointer events from bubbling to the canvas", () => {
+    const onParentDown = vi.fn();
+    const onParentMove = vi.fn();
+    render(
+      <div onPointerDown={onParentDown} onPointerMove={onParentMove}>
+        <CanvasMinimap
+          nodes={nodes}
+          positions={positions}
+          transform={transform}
+          viewport={viewport}
+          onPanTo={vi.fn()}
+        />
+      </div>,
+    );
+    const minimap = screen.getByRole("img", { name: "Map minimap" });
+    fireEvent.pointerDown(minimap, { button: 0, pointerId: 1, clientX: 20, clientY: 20 });
+    fireEvent.pointerMove(minimap, { pointerId: 1, clientX: 30, clientY: 30 });
+    expect(onParentDown).not.toHaveBeenCalled();
+    expect(onParentMove).not.toHaveBeenCalled();
+  });
+});

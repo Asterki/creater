@@ -3622,3 +3622,159 @@ select {
   flex-direction: column;
   gap: 10px;
 }
+
+/* ---------- Minimap, bulk actions, presentation ---------- */
+
+.canvas-minimap {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  width: 180px;
+  height: 120px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  z-index: 12;
+  cursor: crosshair;
+  touch-action: none;
+  transition: opacity 140ms ease;
+}
+
+.canvas-minimap:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.minimap-node {
+  fill: var(--on-surface-faint);
+}
+
+.minimap-node.is-center {
+  fill: var(--accent);
+}
+
+.minimap-viewport {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.bulk-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 32px);
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+  z-index: 16;
+}
+
+.bulk-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--on-surface-muted);
+  white-space: nowrap;
+}
+
+.presentation-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  overflow: auto;
+  padding: clamp(24px, 5vw, 64px);
+  background: var(--canvas-subtle);
+  animation: presentation-in 180ms ease-out;
+}
+
+.presentation-content {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: min(900px, 100%);
+  margin: 0 auto;
+}
+
+.presentation-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.presentation-title {
+  margin: 0;
+  font-family: var(--font);
+  font-size: clamp(28px, 4vw, 44px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.presentation-header .button {
+  flex: 0 0 auto;
+}
+
+.presentation-body {
+  font-size: 18px;
+  line-height: 1.7;
+}
+
+.presentation-body .markdown-body {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+@keyframes presentation-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.top-bar[hidden],
+.side-panel[hidden],
+.side-panel.is-presentation-hidden {
+  display: none;
+}
+
+.project-mode.is-presenting .graph-controls,
+.project-mode.is-presenting .hermes-dock,
+.project-mode.is-presenting .bulk-bar,
+.project-mode.is-presenting .link-mode-bar,
+.project-mode.is-presenting .canvas-hint,
+.project-mode.is-presenting .empty-map {
+  display: none;
+}
+
+.graph-viewport.is-presentation .graph-controls {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .canvas-minimap {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-minimap {
+    transition: none;
+  }
+
+  .presentation-overlay {
+    animation: none;
+  }
+}

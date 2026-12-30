@@ -35,6 +35,7 @@ import {
 import { computeRadialLayout } from "../lib/layout";
 import { ensureNodeVisible, visibleViewportRect } from "../lib/viewport";
 import type { NodeIcon, NodeSummary, NodeType, Point } from "../types";
+import { CanvasMinimap } from "./CanvasMinimap";
 import { hiddenDescendantIds } from "./MapOutline";
 import { NodeTypeIcon, StatusGlyph } from "./NodeTypeIcon";
 
@@ -68,7 +69,9 @@ interface GraphCanvasProps {
   panelInset?: number;
   collapsedIds?: Set<string>;
   onToggleCollapse?: (nodeId: string) => void;
+  selectedIds?: Set<string>;
   onToggleSelect?: (nodeId: string) => void;
+  presentation?: boolean;
 }
 
 const EMPTY_COLLAPSED = new Set<string>();
@@ -94,6 +97,7 @@ interface DragState {
   current: Point;
   basePositions: Record<string, Point>;
   moved: boolean;
+  shiftKey: boolean;
 }
 
 interface PanState {
@@ -154,9 +158,12 @@ export function GraphCanvas({
   panelInset = 0,
   collapsedIds = EMPTY_COLLAPSED,
   onToggleCollapse,
+  selectedIds,
   onToggleSelect,
+  presentation = false,
 }: GraphCanvasProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [pending, setPending] = useState<Record<string, Point>>({});
   const [transform, setTransformState] = useState<Transform>({ x: 0, y: 0, k: 1 });
@@ -206,6 +213,45 @@ export function GraphCanvas({
       if (animateTimerRef.current !== null) window.clearTimeout(animateTimerRef.current);
     };
   }, []);
+
+  useLayoutEffect(() => {
+    const element = viewportRef.current;
+    if (!element) return;
+    const measure = () => {
+      const rect = element.getBoundingClientRect();
+      const width = rect.width || element.clientWidth || window.innerWidth || 0;
+      const height = rect.height || element.clientHeight || window.innerHeight || 0;
+      setViewportSize((prev) =>
+        prev.width === width && prev.height === height ? prev : { width, height },
+      );
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    if (typeof ResizeObserver === "undefined") {
+      return () => window.removeEventListener("resize", measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+
+  const panToPoint = useCallback(
+    (point: Point) => {
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+      const width = viewportSize.width || window.innerWidth || 0;
+      const height = viewportSize.height || window.innerHeight || 0;
+      const view = visibleViewportRect(width, height, panelInset);
+      setTransform((prev) => ({
+        ...prev,
+        x: view.x + view.width / 2 - point.x * prev.k,
+        y: view.y + view.height / 2 - point.y * prev.k,
+      }));
+    },
+    [panelInset, setTransform, viewportSize.width, viewportSize.height],
+  );
 
   const stopIdle = useCallback(() => {
     const simulation = idleRef.current;
@@ -577,7 +623,7 @@ export function GraphCanvas({
 
   const handleViewportPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
-    if ((event.target as HTMLElement).closest(".node-card, .graph-controls")) return;
+    if ((event.target as HTMLElement).closest(".node-card, .graph-controls, .canvas-minimap")) return;
     const current = transformRef.current;
     panRef.current = {
       pointerId: event.pointerId,
@@ -641,6 +687,7 @@ export function GraphCanvas({
       current: origin,
       basePositions: { ...basePositionsRef.current },
       moved: false,
+      shiftKey: event.shiftKey,
     };
     setAnimating(false);
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -711,6 +758,8 @@ export function GraphCanvas({
     if (!drag.moved) {
       if (linkSourceId && onLinkTarget) {
         onLinkTarget(nodeId);
+      } else if (drag.shiftKey && onToggleSelect) {
+        onToggleSelect(nodeId);
       } else {
         onSelect(nodeId);
       }
@@ -780,7 +829,7 @@ export function GraphCanvas({
   return (
     <div
       ref={viewportRef}
-      className={`graph-viewport${panning ? " is-panning" : ""}`}
+      className={`graph-viewport${panning ? " is-panning" : ""}${presentation ? " is-presentation" : ""}`}
       tabIndex={0}
       aria-label="Graph canvas"
       onKeyDown={(event) => {
@@ -908,6 +957,7 @@ export function GraphCanvas({
           if (!point) return null;
           const isRejected = node.status === "rejected";
           const reason = node.rejected_reason || "No reason recorded";
+          const isSelected = node.id === selectedId || Boolean(selectedIds?.has(node.id));
           return (
             <article
               key={node.id}
@@ -922,7 +972,7 @@ export function GraphCanvas({
                 linkSourceId === node.id ? "is-link-source" : "",
                 linkSourceId && linkSourceId !== node.id ? "is-link-target" : "",
                 node.draft ? "is-draft" : "",
-                node.id === selectedId ? "is-selected" : "",
+                isSelected ? "is-selected" : "",
                 isRejected ? "is-rejected" : "",
                 isDimmed(node.id) ? "is-dimmed" : "",
                 highlighted?.has(node.id) ? "is-highlighted" : "",
@@ -933,7 +983,7 @@ export function GraphCanvas({
               style={{ left: point.x, top: point.y }}
               tabIndex={0}
               aria-label={`${node.type}: ${node.title} (${node.status}${node.draft ? ", draft" : ""})`}
-              aria-current={node.id === selectedId ? "true" : undefined}
+              aria-current={isSelected ? "true" : undefined}
               title={isRejected ? `Rejected: ${reason}` : node.title}
               onPointerDown={(event) => handleNodePointerDown(event, node.id)}
               onPointerMove={(event) => handleNodePointerMove(event, node.id)}
@@ -1013,6 +1063,16 @@ export function GraphCanvas({
           );
         })}
       </div>
+
+      {!presentation && visibleNodes.length >= 2 && (
+        <CanvasMinimap
+          nodes={visibleNodes}
+          positions={positions}
+          transform={transform}
+          viewport={viewportSize}
+          onPanTo={panToPoint}
+        />
+      )}
 
       <div
         className="graph-controls"

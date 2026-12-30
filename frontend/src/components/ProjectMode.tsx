@@ -9,6 +9,7 @@ import {
   Lightbulb,
   ListTree,
   LoaderCircle,
+  MonitorPlay,
   Package,
   Plus,
   Redo2,
@@ -34,13 +35,16 @@ import {
   type MapRecord,
   type MapStatus,
   type NodeRecord,
+  type NodeStatus,
 } from "../types";
 import { DecisionsDialog } from "./DecisionsDialog";
+import { ConfirmDialog } from "./Dialog";
 import { GraphCanvas } from "./GraphCanvas";
 import { HermesDock } from "./HermesDock";
 import { HistoryDialog } from "./HistoryDialog";
 import { MapHealthDialog } from "./MapHealthDialog";
 import { MapOutline, hiddenDescendantIds } from "./MapOutline";
+import { MarkdownView } from "./MarkdownView";
 import { NoteEditorPage } from "./NoteEditorPage";
 import { PackageDialog } from "./PackageDialog";
 import { SidePanel } from "./SidePanel";
@@ -62,6 +66,25 @@ interface ToastState {
   kind: "info" | "error" | "success";
 }
 
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  return Boolean(
+    target.isContentEditable ||
+      target.getAttribute("contenteditable") === "true" ||
+      target.closest("[contenteditable='true']"),
+  );
+}
+
+function hasOpenDialog(): boolean {
+  return Boolean(
+    document.querySelector(
+      '[role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog[open]',
+    ),
+  );
+}
+
 export function ProjectMode({
   mapId,
   initialNodeId,
@@ -76,6 +99,13 @@ export function ProjectMode({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [localTick, setLocalTick] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const selectedIdRef = useRef<string | null>(null);
+  const selectedIdsRef = useRef<Set<string>>(new Set());
+  const [presentation, setPresentation] = useState(false);
+  const exitPresentationRef = useRef<HTMLButtonElement | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [nodeDetail, setNodeDetail] = useState<NodeRecord | null>(null);
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [linkSourceId, setLinkSourceId] = useState<string | null>(null);
@@ -107,6 +137,15 @@ export function ProjectMode({
   const [synthesizeOpen, setSynthesizeOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
+
+  selectedIdRef.current = selectedId;
+  selectedIdsRef.current = selectedIds;
+
+  const centerRootId =
+    mapData?.nodes.find((node) => node.parent === null && node.type === "idea")?.id ??
+    mapData?.nodes.find((node) => node.parent === null)?.id ??
+    null;
+  const detailTargetId = selectedId ?? (presentation ? centerRootId : null);
 
   const refresh = useCallback(() => setLocalTick((tick) => tick + 1), []);
 
@@ -169,13 +208,13 @@ export function ProjectMode({
   }, [mapId, eventTick, localTick]);
 
   useEffect(() => {
-    if (!selectedId) {
+    if (!detailTargetId) {
       setNodeDetail(null);
       return;
     }
     let cancelled = false;
     api
-      .getNode(selectedId)
+      .getNode(detailTargetId)
       .then((data) => {
         if (!cancelled) setNodeDetail(data);
       })
@@ -184,7 +223,16 @@ export function ProjectMode({
         const message = errorMessage(error);
         if (message.startsWith("node not found")) {
           setNodeDetail(null);
-          setSelectedId(null);
+          if (selectedId) {
+            const next = new Set(selectedIdsRef.current);
+            next.delete(selectedId);
+            const remaining = Array.from(next);
+            const nextPrimary = remaining.length ? remaining[remaining.length - 1] : null;
+            selectedIdsRef.current = next;
+            selectedIdRef.current = nextPrimary;
+            setSelectedIds(next);
+            setSelectedId(nextPrimary);
+          }
         } else {
           showToast(`Could not load node: ${message}`, "error");
         }
@@ -192,7 +240,7 @@ export function ProjectMode({
     return () => {
       cancelled = true;
     };
-  }, [selectedId, eventTick, localTick, showToast]);
+  }, [detailTargetId, selectedId, eventTick, localTick, showToast]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -211,12 +259,49 @@ export function ProjectMode({
     return () => window.removeEventListener("popstate", onPopState);
   }, [onExit]);
 
-  const selectNode = useCallback((id: string | null) => {
-    setNodeDetail(null);
-    setSelectedId(id);
+  const applySelection = useCallback((nextIds: Set<string>, nextPrimary: string | null) => {
+    const previousPrimary = selectedIdRef.current;
+    selectedIdsRef.current = nextIds;
+    selectedIdRef.current = nextPrimary;
+    setSelectedIds(nextIds);
+    setSelectedId(nextPrimary);
+    if (previousPrimary !== nextPrimary) setNodeDetail(null);
+  }, []);
+
+  const selectNode = useCallback(
+    (id: string | null) => {
+      applySelection(id ? new Set([id]) : new Set(), id);
+      setNodeDetail(null);
+      setLinkSourceId(null);
+      setPendingLink(null);
+    },
+    [applySelection],
+  );
+
+  const toggleSelect = useCallback(
+    (nodeId: string) => {
+      const next = new Set(selectedIdsRef.current);
+      let nextPrimary: string | null;
+      if (next.has(nodeId)) {
+        next.delete(nodeId);
+        const remaining = Array.from(next);
+        nextPrimary = remaining.length ? remaining[remaining.length - 1] : null;
+      } else {
+        next.add(nodeId);
+        nextPrimary = nodeId;
+      }
+      applySelection(next, nextPrimary);
+      setLinkSourceId(null);
+      setPendingLink(null);
+    },
+    [applySelection],
+  );
+
+  const clearSelection = useCallback(() => {
+    applySelection(new Set(), null);
     setLinkSourceId(null);
     setPendingLink(null);
-  }, []);
+  }, [applySelection]);
 
   const toggleCollapse = useCallback((nodeId: string) => {
     setCollapsedIds((prev) => {
@@ -251,6 +336,47 @@ export function ProjectMode({
     );
     if (target) selectNode(target.id);
   }, [mapData, initialNodeId, selectNode]);
+
+  useEffect(() => {
+    if (!mapData) return;
+    const byId = new Map(mapData.nodes.map((node) => [node.id, node]));
+    const hidden =
+      collapsedIds.size > 0 ? hiddenDescendantIds(mapData.nodes, collapsedIds) : new Set<string>();
+    const isAvailable = (id: string) => {
+      const node = byId.get(id);
+      if (!node) return false;
+      if (hidden.has(id)) return false;
+      if (!graveyard && node.status === "rejected") return false;
+      return true;
+    };
+    const previous = selectedIdsRef.current;
+    const next = new Set<string>();
+    for (const id of previous) {
+      if (isAvailable(id)) next.add(id);
+    }
+    const currentPrimary = selectedIdRef.current;
+    const primaryHiddenByCollapse =
+      currentPrimary !== null &&
+      hidden.has(currentPrimary) &&
+      byId.has(currentPrimary);
+    if (primaryHiddenByCollapse) {
+      const unchanged =
+        next.size === previous.size && [...next].every((id) => previous.has(id));
+      if (!unchanged) applySelection(next, currentPrimary);
+      return;
+    }
+    if (currentPrimary && isAvailable(currentPrimary)) next.add(currentPrimary);
+    const available = Array.from(next);
+    const nextPrimary =
+      currentPrimary && isAvailable(currentPrimary)
+        ? currentPrimary
+        : (available[available.length - 1] ?? null);
+    const unchanged =
+      next.size === previous.size &&
+      [...next].every((id) => previous.has(id)) &&
+      nextPrimary === currentPrimary;
+    if (!unchanged) applySelection(next, nextPrimary);
+  }, [mapData, collapsedIds, graveyard, applySelection]);
 
   useEffect(() => {
     if (!mapData || !selectedId || collapsedIds.size === 0) return;
@@ -359,7 +485,9 @@ export function ProjectMode({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      if (pendingLink) {
+      if (presentation) {
+        setPresentation(false);
+      } else if (pendingLink) {
         setPendingLink(null);
       } else if (linkSourceId) {
         setLinkSourceId(null);
@@ -367,7 +495,7 @@ export function ProjectMode({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [pendingLink, linkSourceId]);
+  }, [pendingLink, linkSourceId, presentation]);
 
   const shortcutBlocked = Boolean(
     editingNodeId ||
@@ -375,8 +503,27 @@ export function ProjectMode({
       decisionsOpen ||
       synthesizeOpen ||
       historyOpen ||
-      packageResult,
+      packageResult ||
+      confirmBulkDelete,
   );
+
+  useEffect(() => {
+    if (!presentation) return;
+    exitPresentationRef.current?.focus();
+  }, [presentation]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "p") return;
+      if (isTypingTarget(event.target)) return;
+      if (shortcutBlocked || hasOpenDialog()) return;
+      event.preventDefault();
+      setPresentation((open) => !open);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [shortcutBlocked]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -525,9 +672,119 @@ export function ProjectMode({
     }
   }
 
+  async function handleBulkStatus(status: NodeStatus) {
+    if (!mapData || bulkBusy) return;
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    const byId = new Map(mapData.nodes.map((node) => [node.id, node]));
+    const attempted: string[] = [];
+    const skipped: string[] = [];
+    for (const id of ids) {
+      if (byId.has(id)) attempted.push(id);
+      else skipped.push(id);
+    }
+    setBulkBusy(true);
+    try {
+      const results = await Promise.allSettled(
+        attempted.map((id) => api.patchNode(id, { status })),
+      );
+      const applied: string[] = [];
+      const failed: string[] = [];
+      let firstError = "";
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled") {
+          applied.push(attempted[index]);
+        } else {
+          failed.push(attempted[index]);
+          if (!firstError) firstError = errorMessage(result.reason);
+        }
+      });
+      if (applied.length > 0) refresh();
+      const keep = new Set([...failed, ...skipped]);
+      const kept = Array.from(keep);
+      const currentPrimary = selectedIdRef.current;
+      const nextPrimary =
+        currentPrimary && keep.has(currentPrimary)
+          ? currentPrimary
+          : (kept[kept.length - 1] ?? null);
+      applySelection(keep, nextPrimary);
+      const detail = firstError ? ` (${firstError})` : "";
+      showToast(
+        `Bulk update: ${applied.length} applied, ${failed.length} failed, ${skipped.length} skipped.${detail}`,
+        failed.length > 0 || skipped.length > 0 ? "error" : "success",
+      );
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkDelete() {
+    setConfirmBulkDelete(false);
+    if (!mapData || bulkBusy) return;
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    const parentIds = new Set(
+      mapData.nodes
+        .map((node) => node.parent)
+        .filter((parent): parent is string => Boolean(parent)),
+    );
+    const attempted: string[] = [];
+    const skipped: string[] = [];
+    for (const id of ids) {
+      const node = mapData.nodes.find((item) => item.id === id);
+      if (!node || node.parent === null || parentIds.has(id)) {
+        skipped.push(id);
+      } else {
+        attempted.push(id);
+      }
+    }
+    setBulkBusy(true);
+    try {
+      const results = await Promise.allSettled(
+        attempted.map((id) => api.deleteNode(id)),
+      );
+      const deleted: string[] = [];
+      const failed: string[] = [];
+      let firstError = "";
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled") {
+          deleted.push(attempted[index]);
+        } else {
+          failed.push(attempted[index]);
+          if (!firstError) firstError = errorMessage(result.reason);
+        }
+      });
+      if (deleted.length > 0) refresh();
+      const keep = new Set([...failed, ...skipped]);
+      const kept = Array.from(keep);
+      const currentPrimary = selectedIdRef.current;
+      const nextPrimary =
+        currentPrimary && keep.has(currentPrimary)
+          ? currentPrimary
+          : (kept[kept.length - 1] ?? null);
+      applySelection(keep, nextPrimary);
+      const detail = firstError ? ` (${firstError})` : "";
+      showToast(
+        `Bulk delete: ${deleted.length} deleted, ${failed.length} failed, ${skipped.length} skipped.${detail}`,
+        failed.length > 0 || skipped.length > 0 ? "error" : "success",
+      );
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  const presentationTarget =
+    detailTargetId && mapData
+      ? (mapData.nodes.find((node) => node.id === detailTargetId) ?? null)
+      : null;
+  const presentationDetail =
+    nodeDetail && nodeDetail.id === detailTargetId ? nodeDetail : null;
+  const presentationTitle =
+    presentationDetail?.title ?? presentationTarget?.title ?? "No node selected";
+
   return (
-    <div className="project-mode">
-      <header className="top-bar">
+    <div className={`project-mode${presentation ? " is-presenting" : ""}`}>
+      <header className="top-bar" hidden={presentation}>
         <button className="topbar-exit" onClick={() => void guardExit()}>
           <ArrowLeft size={16} /> All maps
         </button>
@@ -685,6 +942,15 @@ export function ProjectMode({
             <Bot size={15} />
             <span>Hermes</span>
           </button>
+          <button
+            className="topbar-button presentation-toggle"
+            onClick={() => setPresentation(true)}
+            title="Presentation mode"
+            disabled={!mapData}
+          >
+            <MonitorPlay size={15} />
+            <span>Presentation</span>
+          </button>
           <ThemeToggle theme={theme} onToggleTheme={onToggleTheme} />
         </div>
       </header>
@@ -734,6 +1000,9 @@ export function ProjectMode({
                 panelInset={panelInset}
                 collapsedIds={collapsedIds}
                 onToggleCollapse={toggleCollapse}
+                selectedIds={selectedIds}
+                onToggleSelect={toggleSelect}
+                presentation={presentation}
               />
             )}
             {mapData.nodes.length === 0 && (
@@ -841,6 +1110,51 @@ export function ProjectMode({
                 </button>
               </div>
             )}
+            {selectedIds.size > 1 && !presentation && (
+              <div className="bulk-bar" role="toolbar" aria-label="Bulk actions">
+                <span className="bulk-count">{selectedIds.size} selected</span>
+                <button
+                  type="button"
+                  className="button secondary small"
+                  onClick={() => void handleBulkStatus("active")}
+                  disabled={bulkBusy}
+                >
+                  Set active
+                </button>
+                <button
+                  type="button"
+                  className="button secondary small"
+                  onClick={() => void handleBulkStatus("parked")}
+                  disabled={bulkBusy}
+                >
+                  Set parked
+                </button>
+                <button
+                  type="button"
+                  className="button secondary small"
+                  onClick={() => void handleBulkStatus("committed")}
+                  disabled={bulkBusy}
+                >
+                  Commit
+                </button>
+                <button
+                  type="button"
+                  className="button danger small"
+                  onClick={() => setConfirmBulkDelete(true)}
+                  disabled={bulkBusy}
+                >
+                  Delete
+                </button>
+                <button
+                  type="button"
+                  className="button secondary small"
+                  onClick={clearSelection}
+                  disabled={bulkBusy}
+                >
+                  Clear selection
+                </button>
+              </div>
+            )}
             {selectedId && (
               <SidePanel
                 key={selectedId}
@@ -858,6 +1172,7 @@ export function ProjectMode({
                 onError={(message) => showToast(message, "error")}
                 onThinkingMove={handleThinkingMove}
                 onOpenRelated={handleOpenRelated}
+                presentation={presentation}
               />
             )}
             {editingNodeId && nodeDetail?.id === editingNodeId && (
@@ -878,6 +1193,26 @@ export function ProjectMode({
               onOpenChange={setHermesOpen}
               promptRequest={promptRequest}
             />
+            {presentation && (
+              <div className="presentation-overlay" role="region" aria-label="Presentation mode">
+                <div className="presentation-content">
+                  <div className="presentation-header">
+                    <h1 className="presentation-title">{presentationTitle}</h1>
+                    <button
+                      ref={exitPresentationRef}
+                      type="button"
+                      className="button secondary"
+                      onClick={() => setPresentation(false)}
+                    >
+                      Exit presentation
+                    </button>
+                  </div>
+                  <div className="presentation-body">
+                    <MarkdownView source={presentationDetail?.body ?? ""} />
+                  </div>
+                </div>
+              </div>
+            )}
           </>
         ) : null}
       </div>
@@ -925,6 +1260,17 @@ export function ProjectMode({
           path={packageResult.path}
           text={packageResult.text}
           onClose={() => setPackageResult(null)}
+        />
+      )}
+
+      {confirmBulkDelete && (
+        <ConfirmDialog
+          title="Delete selected nodes"
+          message={`Delete ${selectedIds.size} selected ${selectedIds.size === 1 ? "node" : "nodes"}? The center root and nodes with children will be skipped.`}
+          confirmLabel="Delete"
+          danger
+          onConfirm={() => void handleBulkDelete()}
+          onCancel={() => setConfirmBulkDelete(false)}
         />
       )}
 

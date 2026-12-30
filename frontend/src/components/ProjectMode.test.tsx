@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectMode } from "./ProjectMode";
 import { api } from "../api";
@@ -35,21 +35,37 @@ vi.mock("./GraphCanvas", () => ({
   GraphCanvas: ({
     nodes,
     selectedId,
+    selectedIds,
     onSelect,
+    onToggleSelect,
     onLinkTarget,
     linkSourceId,
+    presentation,
   }: {
     nodes: { id: string }[];
     selectedId?: string | null;
+    selectedIds?: Set<string>;
     onSelect: (id: string | null) => void;
+    onToggleSelect?: (id: string) => void;
     onLinkTarget?: (id: string) => void;
     linkSourceId?: string | null;
+    presentation?: boolean;
   }) => (
-    <div data-testid="graph-canvas" data-selected-id={selectedId ?? ""}>
+    <div
+      data-testid="graph-canvas"
+      data-selected-id={selectedId ?? ""}
+      data-selected-ids={Array.from(selectedIds ?? []).join(",")}
+      data-presentation={presentation ? "true" : "false"}
+    >
       {nodes.map((node) => (
-        <button key={node.id} onClick={() => (linkSourceId ? onLinkTarget?.(node.id) : onSelect(node.id))}>
-          select {node.id}
-        </button>
+        <span key={node.id}>
+          <button onClick={() => (linkSourceId ? onLinkTarget?.(node.id) : onSelect(node.id))}>
+            select {node.id}
+          </button>
+          {onToggleSelect && (
+            <button onClick={() => onToggleSelect(node.id)}>toggle {node.id}</button>
+          )}
+        </span>
       ))}
     </div>
   ),
@@ -62,14 +78,21 @@ vi.mock("./SidePanel", () => ({
     onStartLink,
     onEditNote,
     onThinkingMove,
+    presentation,
   }: {
     nodeId: string;
     node: NodeRecord | null;
     onStartLink: (id: string) => void;
     onEditNote: (id: string) => void;
     onThinkingMove: (moveId: string) => void;
+    presentation?: boolean;
   }) => (
-    <div data-testid="side-panel" data-node-id={nodeId}>
+    <div
+      data-testid="side-panel"
+      data-node-id={nodeId}
+      data-presentation={presentation ? "true" : "false"}
+      hidden={presentation}
+    >
       <button onClick={() => onStartLink(nodeId)}>start link</button>
       <button onClick={() => onEditNote("n-root")}>edit note</button>
       {node && <button onClick={() => onThinkingMove("expand")}>node expand</button>}
@@ -811,5 +834,193 @@ describe("ProjectMode undo and redo", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^undo$/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Nothing to undo");
+  });
+});
+
+describe("ProjectMode bulk actions", () => {
+  const grandchild: NodeSummary = {
+    ...child,
+    id: "n-grand",
+    title: "Grand",
+    parent: "n-child",
+  };
+  const leaf: NodeSummary = {
+    ...child,
+    id: "n-leaf",
+    title: "Leaf",
+    parent: "n-root",
+  };
+  const treeMap: MapRecord = {
+    ...map,
+    nodes: [root, child, grandchild, leaf],
+  };
+
+  beforeEach(() => {
+    vi.mocked(api.getMap).mockReset().mockResolvedValue(structuredClone(treeMap));
+    vi.mocked(api.getNode).mockReset().mockResolvedValue(rootRecord);
+    vi.mocked(api.patchNode).mockReset().mockResolvedValue(rootRecord);
+    vi.mocked(api.deleteNode).mockReset().mockResolvedValue({ deleted: "n-leaf" });
+  });
+
+  function renderProject() {
+    return render(
+      <ProjectMode
+        mapId="map"
+        eventTick={0}
+        onExit={vi.fn()}
+        onOpenMap={vi.fn()}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+  }
+
+  it("shows the bulk bar for multiple selected nodes and patches both on Set parked", async () => {
+    renderProject();
+    await waitFor(() => expect(screen.getByText("toggle n-root")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByText("toggle n-root"));
+    fireEvent.click(screen.getByText("toggle n-child"));
+    expect(screen.getByRole("toolbar", { name: /bulk actions/i })).toBeInTheDocument();
+    expect(screen.getByTestId("graph-canvas")).toHaveAttribute(
+      "data-selected-ids",
+      "n-root,n-child",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Set parked" }));
+    await waitFor(() =>
+      expect(api.patchNode).toHaveBeenCalledWith("n-root", { status: "parked" }),
+    );
+    expect(api.patchNode).toHaveBeenCalledWith("n-child", { status: "parked" });
+    await waitFor(() => expect(api.getMap).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("status")).toHaveTextContent(/2 applied/i);
+    await waitFor(() =>
+      expect(screen.queryByRole("toolbar", { name: /bulk actions/i })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("keeps failed ids selected and reports failures after a partial bulk patch", async () => {
+    vi.mocked(api.patchNode).mockImplementation((id: string) => {
+      if (id === "n-child") return Promise.reject(new Error("disk full"));
+      return Promise.resolve(rootRecord);
+    });
+    renderProject();
+    await waitFor(() => expect(screen.getByText("toggle n-root")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByText("toggle n-root"));
+    fireEvent.click(screen.getByText("toggle n-child"));
+    fireEvent.click(screen.getByRole("button", { name: "Set active" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/1 applied/i);
+    expect(alert).toHaveTextContent(/1 failed/i);
+    expect(alert).toHaveTextContent(/disk full/i);
+    await waitFor(() =>
+      expect(screen.getByTestId("graph-canvas")).toHaveAttribute("data-selected-ids", "n-child"),
+    );
+    expect(api.getMap).toHaveBeenCalledTimes(2);
+  });
+
+  it("confirms bulk delete and skips center and parent nodes", async () => {
+    vi.mocked(api.deleteNode).mockImplementation((id: string) =>
+      id === "n-leaf"
+        ? Promise.reject(new Error("locked"))
+        : Promise.resolve({ deleted: id }),
+    );
+    renderProject();
+    await waitFor(() => expect(screen.getByText("toggle n-root")).toBeInTheDocument());
+
+    for (const id of ["n-root", "n-child", "n-grand", "n-leaf"]) {
+      fireEvent.click(screen.getByText(`toggle ${id}`));
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent(/delete selected nodes/i);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(api.deleteNode).toHaveBeenCalledWith("n-grand"));
+    expect(api.deleteNode).toHaveBeenCalledWith("n-leaf");
+    expect(api.deleteNode).not.toHaveBeenCalledWith("n-root");
+    expect(api.deleteNode).not.toHaveBeenCalledWith("n-child");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/1 deleted/i);
+    expect(alert).toHaveTextContent(/1 failed/i);
+    expect(alert).toHaveTextContent(/2 skipped/i);
+    expect(alert).toHaveTextContent(/locked/i);
+    await waitFor(() => expect(api.getMap).toHaveBeenCalledTimes(2));
+    await waitFor(() => {
+      const ids = screen.getByTestId("graph-canvas").getAttribute("data-selected-ids") ?? "";
+      expect(ids).toContain("n-root");
+      expect(ids).toContain("n-child");
+      expect(ids).toContain("n-leaf");
+      expect(ids).not.toContain("n-grand");
+    });
+  });
+});
+
+describe("ProjectMode presentation mode", () => {
+  beforeEach(() => {
+    vi.mocked(api.getMap).mockReset().mockResolvedValue(structuredClone(map));
+    vi.mocked(api.getNode).mockReset().mockResolvedValue(rootRecord);
+  });
+
+  function renderProject() {
+    return render(
+      <ProjectMode
+        mapId="map"
+        eventTick={0}
+        onExit={vi.fn()}
+        onOpenMap={vi.fn()}
+        theme="dark"
+        onToggleTheme={vi.fn()}
+      />,
+    );
+  }
+
+  it("opens presentation with the selected node and exits with Escape", async () => {
+    renderProject();
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("select n-root"));
+    await waitFor(() => expect(screen.getByTestId("side-panel")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /^presentation$/i }));
+    const exit = screen.getByRole("button", { name: "Exit presentation" });
+    expect(exit).toHaveFocus();
+    expect(screen.getByText("Root note")).toBeInTheDocument();
+    expect(screen.getByTestId("graph-canvas")).toHaveAttribute("data-presentation", "true");
+    expect(screen.queryByRole("banner")).not.toBeInTheDocument();
+    expect(screen.getByTestId("side-panel")).toHaveAttribute("hidden");
+    expect(document.querySelector(".project-mode")).toHaveClass("is-presenting");
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("button", { name: "Exit presentation" })).not.toBeInTheDocument();
+    expect(screen.getByRole("banner")).toBeInTheDocument();
+    expect(screen.getByTestId("side-panel")).toHaveAttribute("data-node-id", "n-root");
+    expect(screen.getByTestId("graph-canvas")).toHaveAttribute("data-selected-id", "n-root");
+  });
+
+  it("falls back to the center root when nothing is selected", async () => {
+    renderProject();
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /^presentation$/i }));
+    expect(screen.getByRole("button", { name: "Exit presentation" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("Root note")).toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: "Root" })).toBeInTheDocument();
+  });
+
+  it("toggles with p and ignores typing or modifiers", async () => {
+    renderProject();
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+
+    fireEvent.keyDown(window, { key: "p", ctrlKey: true });
+    expect(screen.queryByRole("button", { name: "Exit presentation" })).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByLabelText("Hermes prompt"), { key: "p" });
+    expect(screen.queryByRole("button", { name: "Exit presentation" })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "p" });
+    expect(screen.getByRole("button", { name: "Exit presentation" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "p" });
+    expect(screen.queryByRole("button", { name: "Exit presentation" })).not.toBeInTheDocument();
   });
 });

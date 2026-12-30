@@ -47,6 +47,7 @@ interface SidePanelProps {
   onError: (message: string) => void;
   onThinkingMove: (moveId: ThinkingMoveId) => void;
   onOpenRelated?: (mapId: string, nodeId: string) => void;
+  presentation?: boolean;
 }
 
 export function SidePanel({
@@ -61,6 +62,7 @@ export function SidePanel({
   onError,
   onThinkingMove,
   onOpenRelated,
+  presentation = false,
 }: SidePanelProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -276,7 +278,12 @@ export function SidePanel({
   }
 
   return (
-    <aside className="side-panel" aria-label="Node details">
+    <aside
+      className={`side-panel${presentation ? " is-presentation-hidden" : ""}`}
+      aria-label="Node details"
+      hidden={presentation}
+      aria-hidden={presentation || undefined}
+    >
       <div className="panel-header">
         <div className="panel-header-label">
           {node ? (

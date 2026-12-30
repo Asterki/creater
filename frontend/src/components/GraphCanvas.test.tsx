@@ -369,6 +369,154 @@ describe("GraphCanvas keyboard navigation", () => {
   });
 });
 
+describe("GraphCanvas multi-select", () => {
+  it("toggles selection on shift-click and marks every selectedId", () => {
+    const onSelect = vi.fn();
+    const onToggleSelect = vi.fn();
+    render(
+      <GraphCanvas
+        nodes={[
+          node("n-root", { type: "idea", title: "Root", pos: [0, 0] }),
+          node("n-child", { title: "Child", parent: "n-root", pos: [300, 0] }),
+        ]}
+        selectedId="n-root"
+        selectedIds={new Set(["n-root", "n-child"])}
+        graveyard
+        onSelect={onSelect}
+        onError={vi.fn()}
+        onToggleSelect={onToggleSelect}
+      />,
+    );
+    const rootCard = screen.getByText("Root").closest(".node-card")!;
+    const childCard = screen.getByText("Child").closest(".node-card")!;
+    expect(rootCard).toHaveClass("is-selected");
+    expect(childCard).toHaveClass("is-selected");
+
+    fireEvent.pointerDown(childCard, {
+      button: 0,
+      pointerId: 1,
+      clientX: 10,
+      clientY: 10,
+      shiftKey: true,
+    });
+    fireEvent.pointerUp(childCard, { pointerId: 1, clientX: 10, clientY: 10 });
+    expect(onToggleSelect).toHaveBeenCalledWith("n-child");
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("toggles with Space and selects with Enter when a card is focused", () => {
+    const onSelect = vi.fn();
+    const onToggleSelect = vi.fn();
+    render(
+      <GraphCanvas
+        nodes={[node("n-root", { type: "idea", title: "Root", pos: [0, 0] })]}
+        selectedId={null}
+        graveyard
+        onSelect={onSelect}
+        onError={vi.fn()}
+        onToggleSelect={onToggleSelect}
+      />,
+    );
+    const card = screen.getByText("Root").closest(".node-card")!;
+    fireEvent.keyDown(card, { key: " " });
+    expect(onToggleSelect).toHaveBeenCalledWith("n-root");
+    expect(onSelect).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(card, { key: "Enter" });
+    expect(onSelect).toHaveBeenCalledWith("n-root");
+  });
+});
+
+describe("GraphCanvas minimap and presentation", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.mocked(api.patchNode).mockReset();
+  });
+
+  it("renders a minimap for two visible nodes and not for one", () => {
+    const { rerender } = render(
+      <GraphCanvas
+        nodes={[node("n-root", { type: "idea", title: "Root", pos: [0, 0] })]}
+        selectedId={null}
+        graveyard
+        onSelect={vi.fn()}
+        onError={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("img", { name: "Map minimap" })).not.toBeInTheDocument();
+
+    rerender(
+      <GraphCanvas
+        nodes={[
+          node("n-root", { title: "Root", pos: [0, 0] }),
+          node("n-child", { title: "Child", parent: "n-root", pos: [300, 0] }),
+        ]}
+        selectedId={null}
+        graveyard
+        onSelect={vi.fn()}
+        onError={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("img", { name: "Map minimap" })).toBeInTheDocument();
+  });
+
+  it("pans the canvas from the minimap without selecting or changing zoom", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: 1000,
+      bottom: 700,
+      width: 1000,
+      height: 700,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const onSelect = vi.fn();
+    render(
+      <GraphCanvas
+        nodes={[
+          node("n-root", { type: "idea", title: "Root", pos: [0, 0] }),
+          node("n-child", { title: "Child", parent: "n-root", pos: [600, 200] }),
+        ]}
+        selectedId={null}
+        graveyard
+        onSelect={onSelect}
+        onError={vi.fn()}
+      />,
+    );
+    const world = document.querySelector(".graph-world") as HTMLElement;
+    await waitFor(() => expect(world.style.transform).not.toBe("translate(0px, 0px) scale(1)"));
+    const before = world.style.transform;
+    const kBefore = Number(before.match(/scale\(([\d.]+)\)/)![1]);
+    const minimap = screen.getByRole("img", { name: "Map minimap" });
+    fireEvent.pointerDown(minimap, { button: 0, pointerId: 1, clientX: 20, clientY: 20 });
+    await waitFor(() => expect(world.style.transform).not.toBe(before));
+    const after = world.style.transform;
+    expect(Number(after.match(/scale\(([\d.]+)\)/)![1])).toBeCloseTo(kBefore);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(screen.getByRole("img", { name: "Map minimap" })).toBeInTheDocument();
+  });
+
+  it("hides the minimap and marks the canvas in presentation mode", () => {
+    render(
+      <GraphCanvas
+        nodes={[
+          node("n-root", { type: "idea", title: "Root", pos: [0, 0] }),
+          node("n-child", { title: "Child", parent: "n-root", pos: [300, 0] }),
+        ]}
+        selectedId="n-root"
+        graveyard
+        onSelect={vi.fn()}
+        onError={vi.fn()}
+        presentation
+      />,
+    );
+    expect(screen.queryByRole("img", { name: "Map minimap" })).not.toBeInTheDocument();
+    expect(document.querySelector(".graph-viewport")).toHaveClass("is-presentation");
+  });
+});
+
 function renderGraphWith(onSelect: (id: string | null) => void, nodes: NodeSummary[]) {
   return render(
     <GraphCanvas
