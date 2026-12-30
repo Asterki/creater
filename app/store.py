@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import random
 import re
 import secrets
 import string
@@ -66,6 +67,7 @@ BASE36 = string.digits + string.ascii_lowercase
 MAX_NODE_TAGS = 12
 MAX_NODE_TAG_LENGTH = 32
 MAX_RELATED_LIMIT = 50
+MAX_REDISCOVERY_LIMIT = 20
 RELATED_STOPWORDS = frozenset(
     {
         "the", "and", "for", "with", "that", "this", "from", "into", "are",
@@ -1893,6 +1895,81 @@ class Store:
                         )
             questions.sort(key=lambda item: (item["created"], item["id"]))
             return questions
+
+    def rediscovery(self, *, limit: int = 6, seed: int | None = None) -> dict[str, Any]:
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+            raise StoreError("limit must be a positive integer")
+        if seed is not None and (not isinstance(seed, int) or isinstance(seed, bool)):
+            raise StoreError("seed must be an integer")
+        limit = min(limit, MAX_REDISCOVERY_LIMIT)
+        rng = random.Random(seed) if seed is not None else random.Random()
+        with self._lock:
+            candidates: list[dict[str, Any]] = []
+            for path in sorted(self.maps_dir.iterdir()):
+                if not path.is_dir() or not (path / "map.md").is_file():
+                    continue
+                metadata, _ = self._read_map(path.name)
+                for node in self._read_nodes(path.name):
+                    if node["status"] not in {"active", "answered", "parked"}:
+                        continue
+                    candidates.append(
+                        {
+                            "id": node["id"],
+                            "map_id": path.name,
+                            "map_title": metadata["title"],
+                            "title": node["title"],
+                            "snippet": _summary(node)["snippet"],
+                        }
+                    )
+            candidates.sort(key=lambda item: (item["map_id"], item["id"]))
+            pair = None
+            if len(candidates) >= 2:
+                by_map: dict[str, list[dict[str, Any]]] = {}
+                for candidate in candidates:
+                    by_map.setdefault(candidate["map_id"], []).append(candidate)
+                if len(by_map) >= 2:
+                    left_map, right_map = rng.sample(sorted(by_map), 2)
+                    left = rng.choice(by_map[left_map])
+                    right = rng.choice(by_map[right_map])
+                else:
+                    left, right = rng.sample(candidates, 2)
+                pair = {"left": left, "right": right}
+
+            questions = [
+                {
+                    "kind": "question",
+                    "id": question["id"],
+                    "map_id": question["map_id"],
+                    "title": question["title"],
+                    "meta": question["map_title"],
+                    "_created": question["created"],
+                }
+                for question in self.list_open_questions()[:3]
+            ]
+            parked_maps = sorted(
+                (item for item in self.list_maps() if item["status"] == "parked"),
+                key=lambda item: (str(item.get("created") or ""), item["id"]),
+            )[:3]
+            revisit_items = [
+                *questions,
+                *[
+                    {
+                        "kind": "map",
+                        "id": item["id"],
+                        "map_id": item["id"],
+                        "title": item["title"],
+                        "meta": str(item.get("updated") or ""),
+                        "_created": str(item.get("created") or ""),
+                    }
+                    for item in parked_maps
+                ],
+            ]
+            revisit_items.sort(key=lambda item: (str(item["_created"]), item["id"]))
+            revisit = [
+                {key: value for key, value in item.items() if key != "_created"}
+                for item in revisit_items[:limit]
+            ]
+            return {"pair": pair, "revisit": revisit}
 
     def list_decisions(self, map_id: str) -> list[dict[str, Any]]:
         with self._lock:

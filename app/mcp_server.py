@@ -73,6 +73,11 @@ def build_mcp(store: Store) -> FastMCP:
         return result(store.list_open_questions)
 
     @server.tool()
+    def rediscovery(limit: int = 6, seed: int | None = None) -> dict[str, Any]:
+        """Return a random pair of ideas and a revisit queue."""
+        return result(lambda: store.rediscovery(limit=limit, seed=seed))
+
+    @server.tool()
     def list_decisions(map_id: str) -> list[dict[str, Any]]:
         """List non-rejected decisions in a map, newest first."""
         return result(lambda: store.list_decisions(map_id))

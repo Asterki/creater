@@ -1,10 +1,10 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { ArrowRight, ChevronDown, CircleHelp, Inbox, LoaderCircle, Plus, Search, Settings } from "lucide-react";
+import { ArrowRight, ChevronDown, CircleHelp, Inbox, LoaderCircle, Plus, Search, Settings, Shuffle } from "lucide-react";
 import { api, errorMessage } from "../api";
 import { deriveTitle, formatDate } from "../lib/format";
 import { MAP_TEMPLATES, applyTemplate } from "../lib/templates";
 import type { Theme } from "../theme";
-import type { MapStatus, MapSummary, OpenQuestion } from "../types";
+import type { MapStatus, MapSummary, OpenQuestion, RediscoveryResult } from "../types";
 import { NodeTypeIcon } from "./NodeTypeIcon";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -93,6 +93,9 @@ export function Home({
 }: HomeProps) {
   const [maps, setMaps] = useState<MapSummary[]>([]);
   const [questions, setQuestions] = useState<OpenQuestion[]>([]);
+  const [rediscovery, setRediscovery] = useState<RediscoveryResult | null>(null);
+  const [rediscoverLoading, setRediscoverLoading] = useState(false);
+  const [rediscoverSeed, setRediscoverSeed] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -133,6 +136,25 @@ export function Home({
     };
   }, [eventTick]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setRediscoverLoading(true);
+    api
+      .rediscovery(rediscoverSeed === 0 ? undefined : { seed: rediscoverSeed })
+      .then((data) => {
+        if (!cancelled) setRediscovery(data);
+      })
+      .catch(() => {
+        if (!cancelled) setRediscovery(null);
+      })
+      .finally(() => {
+        if (!cancelled) setRediscoverLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [eventTick, rediscoverSeed]);
+
   const sortedMaps = [...maps].sort((a, b) => b.updated.localeCompare(a.updated));
   const parkedMaps = sortedMaps.filter((map) => map.status === "parked");
   const visibleMaps = sortedMaps.filter((map) => map.status !== "parked");
@@ -145,6 +167,9 @@ export function Home({
     if (revisitQuestions.length === 3) break;
   }
   const showRevisit = parkedMaps.length > 0 || revisitQuestions.length > 0;
+  const pair = rediscovery?.pair ?? null;
+  const revisitRows = rediscovery?.revisit ?? [];
+  const showRediscover = pair !== null || revisitRows.length > 0;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -410,6 +435,73 @@ export function Home({
             </ul>
           )}
         </section>
+
+        {showRediscover && (
+          <section className="maps-panel rediscover-panel" aria-labelledby="rediscover-heading">
+            <div className="section-heading maps-heading-row">
+              <h2 id="rediscover-heading">Rediscover</h2>
+              <button
+                type="button"
+                className="button secondary small"
+                disabled={rediscoverLoading}
+                onClick={() => setRediscoverSeed((value) => value + 1)}
+              >
+                <Shuffle size={15} />
+                Shuffle
+              </button>
+            </div>
+            {pair && (
+              <div className="rediscover-pair">
+                {(["left", "right"] as const).map((side) => {
+                  const node = pair[side];
+                  return (
+                    <div key={side} className="rediscover-node">
+                      <span className="rediscover-node-map">{node.map_title}</span>
+                      <span className="rediscover-node-title">{node.title}</span>
+                      {node.snippet && (
+                        <span className="rediscover-node-snippet">{node.snippet}</span>
+                      )}
+                      <button
+                        type="button"
+                        className="button secondary small"
+                        onClick={() => onOpenMap(node.map_id, node.id)}
+                      >
+                        Open {side}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {revisitRows.length > 0 && (
+              <ul className="map-list question-list">
+                {revisitRows.map((item) => (
+                  <li key={`${item.kind}-${item.id}`}>
+                    <button
+                      type="button"
+                      className="question-row"
+                      onClick={() =>
+                        item.kind === "question"
+                          ? onOpenMap(item.map_id, item.id)
+                          : onOpenMap(item.map_id)
+                      }
+                    >
+                      <span className="question-row-main">
+                        <span className="question-row-map">
+                          {item.kind === "question"
+                            ? item.meta
+                            : `Map · updated ${formatDate(item.meta)}`}
+                        </span>
+                        <span className="question-row-title">{item.title}</span>
+                      </span>
+                      <ArrowRight size={17} className="map-row-arrow" aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
 
         {!loading && showRevisit && (
           <section className="maps-panel revisit-panel" aria-labelledby="revisit-heading">

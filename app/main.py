@@ -144,6 +144,10 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
     async def list_open_questions():
         return {"questions": store.list_open_questions()}
 
+    @app.get("/api/rediscovery")
+    async def rediscovery(limit: int = 6, seed: int | None = None):
+        return store.rediscovery(limit=limit, seed=seed)
+
     @app.get("/api/search")
     async def search_all(
         q: str = "",

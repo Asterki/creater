@@ -3346,6 +3346,63 @@ select {
   gap: 8px;
 }
 
+/* ---------- Rediscover ---------- */
+
+.rediscover-panel {
+  margin-top: 36px;
+}
+
+.rediscover-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.rediscover-node {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 16px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.rediscover-node-map {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--on-surface-faint);
+  overflow-wrap: anywhere;
+}
+
+.rediscover-node-title {
+  font-family: var(--font);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.rediscover-node-snippet {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--on-surface-muted);
+  overflow-wrap: anywhere;
+}
+
+.rediscover-node .button {
+  margin-top: 6px;
+}
+
+@media (max-width: 640px) {
+  .rediscover-pair {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---------- Revisit ---------- */
 
 .revisit-panel {

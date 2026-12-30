@@ -114,6 +114,32 @@ export interface OpenQuestion {
   created: string;
 }
 
+export interface RediscoveryNode {
+  id: string;
+  map_id: string;
+  map_title: string;
+  title: string;
+  snippet: string;
+}
+
+export interface RediscoveryPair {
+  left: RediscoveryNode;
+  right: RediscoveryNode;
+}
+
+export interface RediscoveryRevisit {
+  kind: "question" | "map";
+  id: string;
+  map_id: string;
+  title: string;
+  meta: string;
+}
+
+export interface RediscoveryResult {
+  pair: RediscoveryPair | null;
+  revisit: RediscoveryRevisit[];
+}
+
 export interface SearchResult {
   id: string;
   map_id: string;

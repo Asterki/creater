@@ -15,6 +15,7 @@ import type {
   NodeSummary,
   NodeType,
   OpenQuestion,
+  RediscoveryResult,
   RelatedNode,
   SearchResult,
   SnapshotDiff,
@@ -91,6 +92,13 @@ export const api = {
     request<MapHealth>(`/api/maps/${encodeURIComponent(mapId)}/health`),
   listQuestions: async () =>
     (await request<{ questions: OpenQuestion[] }>("/api/questions")).questions,
+  rediscovery: (options?: { limit?: number; seed?: number }) => {
+    const params = new URLSearchParams();
+    if (options?.limit !== undefined) params.set("limit", String(options.limit));
+    if (options?.seed !== undefined) params.set("seed", String(options.seed));
+    const query = params.toString();
+    return request<RediscoveryResult>(`/api/rediscovery${query ? `?${query}` : ""}`);
+  },
   search: async (
     query: string,
     filters?: { map_id?: string; type?: NodeType; status?: NodeStatus; tag?: string },

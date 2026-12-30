@@ -1137,3 +1137,126 @@ def test_related_nodes_handles_unicode_regex_and_stopword_only(tmp_path):
         assert client.get(
             f"/api/nodes/{stopwords['id']}/related"
         ).json() == {"related": []}
+
+
+def test_rediscovery_pair_and_revisit_queue(tmp_path, monkeypatch):
+    data = tmp_path / "rediscovery-data"
+    seconds = iter(f"2026-01-01T00:00:{second:02d}+00:00" for second in range(10, 60))
+    monkeypatch.setattr("app.store.now", lambda: next(seconds))
+    store = Store(data)
+    app = create_app(Settings(data=data, port=8000, mcp_token=None), store=store)
+    with TestClient(app) as client:
+        alpha = client.post("/api/maps", json={"title": "Alpha Map", "seed": "seed a"}).json()
+        beta = client.post("/api/maps", json={"title": "Beta Map", "seed": "seed b"}).json()
+
+        def add(map_id, **payload):
+            response = client.post(f"/api/maps/{map_id}/nodes", json=payload)
+            assert response.status_code == 200
+            return response.json()
+
+        alpha_center = add(alpha["id"], type="idea", title="Alpha Center", parent=None)
+        alpha_concept = add(
+            alpha["id"],
+            type="concept",
+            title="Alpha Concept",
+            body="Alpha body",
+            parent=alpha_center["id"],
+        )
+        beta_center = add(beta["id"], type="idea", title="Beta Center", parent=None)
+        beta_concept = add(
+            beta["id"],
+            type="concept",
+            title="Beta Concept",
+            body="Beta body",
+            parent=beta_center["id"],
+        )
+        question = add(
+            alpha["id"],
+            type="question",
+            title="Open question",
+            body="Question body",
+            parent=alpha_center["id"],
+        )
+        rejected = add(alpha["id"], type="branch", title="Rejected idea", parent=alpha_center["id"])
+        assert client.patch(
+            f"/api/nodes/{rejected['id']}",
+            json={"status": "rejected", "rejected_reason": "No"},
+        ).status_code == 200
+        parked = client.post(
+            "/api/maps",
+            json={"title": "Parked Map", "seed": "parked seed", "status": "parked"},
+        ).json()
+
+        first = store.rediscovery(seed=7)
+        second = store.rediscovery(seed=7)
+        assert first == second
+        pair = first["pair"]
+        assert pair is not None
+        assert set(pair) == {"left", "right"}
+        for side in ("left", "right"):
+            assert set(pair[side]) == {"id", "map_id", "map_title", "title", "snippet"}
+            assert pair[side]["id"] != rejected["id"]
+        assert pair["left"]["map_id"] != pair["right"]["map_id"]
+        assert {pair["left"]["map_id"], pair["right"]["map_id"]} == {alpha["id"], beta["id"]}
+        assert first["revisit"] == [
+            {
+                "kind": "question",
+                "id": question["id"],
+                "map_id": alpha["id"],
+                "title": "Open question",
+                "meta": "Alpha Map",
+            },
+            {
+                "kind": "map",
+                "id": parked["id"],
+                "map_id": parked["id"],
+                "title": "Parked Map",
+                "meta": parked["updated"],
+            },
+        ]
+        response = client.get("/api/rediscovery", params={"seed": 7})
+        assert response.status_code == 200
+        assert response.json() == first
+        limited = client.get("/api/rediscovery", params={"seed": 7, "limit": 1})
+        assert limited.status_code == 200
+        assert limited.json()["revisit"] == first["revisit"][:1]
+        assert client.get("/api/rediscovery", params={"limit": 0}).status_code == 400
+        assert client.get("/api/rediscovery", params={"limit": "abc"}).status_code == 422
+        assert client.get("/api/rediscovery", params={"seed": "abc"}).status_code == 422
+        assert client.get("/api/rediscovery", params={"limit": 100}).status_code == 200
+        assert client.get("/api/rediscovery").status_code == 200
+
+    async def check_mcp():
+        server = build_mcp(store)
+        async with create_connected_server_and_client_session(server._mcp_server) as mcp_client:
+            names = {tool.name for tool in (await mcp_client.list_tools()).tools}
+            assert "rediscovery" in names
+            payload = json.loads(
+                (await mcp_client.call_tool("rediscovery", {"limit": 6, "seed": 7})).content[0].text
+            )
+            assert payload == first
+
+    asyncio.run(check_mcp())
+    store.git.flush()
+
+
+def test_rediscovery_empty_single_and_same_map_fallback(tmp_path):
+    empty_store = Store(tmp_path / "rediscovery-empty")
+    assert empty_store.rediscovery() == {"pair": None, "revisit": []}
+
+    single_store = Store(tmp_path / "rediscovery-single")
+    solo = single_store.create_map("Solo", "seed")
+    center = single_store.add_node(solo["id"], "idea", "Only node", parent=None)
+    assert single_store.rediscovery(seed=3) == {"pair": None, "revisit": []}
+
+    child = single_store.add_node(solo["id"], "concept", "Second node", parent=center["id"])
+    fallback = single_store.rediscovery(seed=3)
+    assert fallback["pair"] is not None
+    assert {fallback["pair"]["left"]["id"], fallback["pair"]["right"]["id"]} == {
+        center["id"],
+        child["id"],
+    }
+    assert fallback["pair"]["left"]["map_id"] == solo["id"]
+    assert fallback["pair"]["right"]["map_id"] == solo["id"]
+    single_store.git.flush()
+    empty_store.git.flush()

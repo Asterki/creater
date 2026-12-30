@@ -3,13 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Home } from "./Home";
 import { api } from "../api";
 import { MAP_TEMPLATES } from "../lib/templates";
-import type { MapRecord, MapSummary, OpenQuestion } from "../types";
+import type { MapRecord, MapSummary, OpenQuestion, RediscoveryResult } from "../types";
 
 vi.mock("../api", () => ({
   api: {
     listMaps: vi.fn(),
     createMap: vi.fn(),
     listQuestions: vi.fn(),
+    rediscovery: vi.fn(),
   },
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
@@ -61,6 +62,7 @@ function resetApi() {
   vi.mocked(api.listMaps).mockReset().mockResolvedValue([]);
   vi.mocked(api.createMap).mockReset().mockResolvedValue(created);
   vi.mocked(api.listQuestions).mockReset().mockResolvedValue([]);
+  vi.mocked(api.rediscovery).mockReset().mockResolvedValue({ pair: null, revisit: [] });
 }
 
 function renderHome() {
@@ -375,5 +377,112 @@ describe("Home revisit", () => {
     await screen.findByRole("heading", { name: "Revisit" });
     fireEvent.click(screen.getByRole("button", { name: "Open questions" }));
     expect(onOpenQuestions).toHaveBeenCalled();
+  });
+});
+
+
+describe("Home rediscover", () => {
+  const rediscovery: RediscoveryResult = {
+    pair: {
+      left: {
+        id: "n-left",
+        map_id: "left-map",
+        map_title: "Left map",
+        title: "Left idea",
+        snippet: "Left snippet",
+      },
+      right: {
+        id: "n-right",
+        map_id: "right-map",
+        map_title: "Right map",
+        title: "Right idea",
+        snippet: "Right snippet",
+      },
+    },
+    revisit: [
+      {
+        kind: "question",
+        id: "q-open",
+        map_id: "shaping-map",
+        title: "Which battery chemistry?",
+        meta: "Active idea",
+      },
+      {
+        kind: "map",
+        id: "parked-map",
+        map_id: "parked-map",
+        title: "Parked idea",
+        meta: "2026-12-28T00:00:00Z",
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    resetApi();
+    vi.mocked(api.rediscovery).mockResolvedValue(rediscovery);
+  });
+
+  it("renders pair and revisit rows and opens the selected map or node", async () => {
+    const { onOpenMap } = renderHome();
+
+    expect(await screen.findByRole("heading", { name: "Rediscover" })).toBeInTheDocument();
+    const section = screen.getByRole("region", { name: "Rediscover" });
+    expect(within(section).getByText("Left idea")).toBeInTheDocument();
+    expect(within(section).getByText("Left map")).toBeInTheDocument();
+    expect(within(section).getByText("Right idea")).toBeInTheDocument();
+    expect(within(section).getByText("Right map")).toBeInTheDocument();
+
+    fireEvent.click(within(section).getByRole("button", { name: "Open left" }));
+    expect(onOpenMap).toHaveBeenCalledWith("left-map", "n-left");
+    fireEvent.click(within(section).getByRole("button", { name: "Open right" }));
+    expect(onOpenMap).toHaveBeenCalledWith("right-map", "n-right");
+
+    fireEvent.click(within(section).getByRole("button", { name: /Which battery chemistry\?/ }));
+    expect(onOpenMap).toHaveBeenCalledWith("shaping-map", "q-open");
+    fireEvent.click(within(section).getByRole("button", { name: /Parked idea/ }));
+    expect(onOpenMap).toHaveBeenCalledWith("parked-map");
+  });
+
+  it("re-fetches on Shuffle and hides while loading or empty", async () => {
+    let resolveSecond: (value: RediscoveryResult) => void = () => {};
+    vi.mocked(api.rediscovery)
+      .mockResolvedValueOnce(rediscovery)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve;
+          }),
+      );
+    renderHome();
+
+    await screen.findByRole("heading", { name: "Rediscover" });
+    const shuffle = screen.getByRole("button", { name: "Shuffle" });
+    fireEvent.click(shuffle);
+    await waitFor(() => expect(api.rediscovery).toHaveBeenCalledTimes(2));
+    expect(shuffle).toBeDisabled();
+
+    resolveSecond({ pair: null, revisit: [] });
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "Rediscover" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("hides Rediscover when there is no pair or revisit data", async () => {
+    vi.mocked(api.rediscovery).mockResolvedValue({ pair: null, revisit: [] });
+    vi.mocked(api.listMaps).mockResolvedValue([shapingMap]);
+    renderHome();
+
+    expect(await screen.findByText("Active idea")).toBeInTheDocument();
+    await waitFor(() => expect(api.rediscovery).toHaveBeenCalled());
+    expect(screen.queryByRole("heading", { name: "Rediscover" })).not.toBeInTheDocument();
+  });
+
+  it("hides Rediscover when loading fails", async () => {
+    vi.mocked(api.rediscovery).mockRejectedValue(new Error("down"));
+    renderHome();
+
+    expect(await screen.findByRole("heading", { name: "Maps" })).toBeInTheDocument();
+    await waitFor(() => expect(api.rediscovery).toHaveBeenCalled());
+    expect(screen.queryByRole("heading", { name: "Rediscover" })).not.toBeInTheDocument();
   });
 });
