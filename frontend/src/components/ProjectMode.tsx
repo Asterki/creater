@@ -261,14 +261,28 @@ export function ProjectMode({
     let candidate = byId.get(selectedId)?.parent ?? null;
     while (candidate && !seen.has(candidate)) {
       seen.add(candidate);
-      if (byId.has(candidate) && !hidden.has(candidate)) {
+      const node = byId.get(candidate);
+      if (
+        node &&
+        !hidden.has(candidate) &&
+        (graveyard || node.status !== "rejected")
+      ) {
         selectNode(candidate);
         return;
       }
-      candidate = byId.get(candidate)?.parent ?? null;
+      candidate = node?.parent ?? null;
     }
     selectNode(null);
-  }, [mapData, selectedId, collapsedIds, selectNode]);
+  }, [mapData, selectedId, collapsedIds, selectNode, graveyard]);
+
+  useEffect(() => {
+    if (!mapData || collapsedIds.size === 0) return;
+    const hidden = hiddenDescendantIds(mapData.nodes, collapsedIds);
+    if (linkSourceId && hidden.has(linkSourceId)) setLinkSourceId(null);
+    if (pendingLink && (hidden.has(pendingLink.from) || hidden.has(pendingLink.to))) {
+      setPendingLink(null);
+    }
+  }, [mapData, collapsedIds, linkSourceId, pendingLink]);
 
   const registerEditorFlush = useCallback(
     (flush: (() => Promise<boolean>) | null) => {
@@ -366,7 +380,7 @@ export function ProjectMode({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       if (event.key.toLowerCase() !== "o") return;
       const target = event.target;
       if (target instanceof HTMLElement) {

@@ -70,7 +70,7 @@ vi.mock("./SidePanel", () => ({
     onThinkingMove: (moveId: string) => void;
   }) => (
     <div data-testid="side-panel" data-node-id={nodeId}>
-      <button onClick={() => onStartLink("n-root")}>start link</button>
+      <button onClick={() => onStartLink(nodeId)}>start link</button>
       <button onClick={() => onEditNote("n-root")}>edit note</button>
       {node && <button onClick={() => onThinkingMove("expand")}>node expand</button>}
     </div>
@@ -674,6 +674,7 @@ describe("ProjectMode outline and collapse", () => {
     fireEvent.keyDown(window, { key: "o", ctrlKey: true });
     fireEvent.keyDown(window, { key: "o", metaKey: true });
     fireEvent.keyDown(window, { key: "o", altKey: true });
+    fireEvent.keyDown(window, { key: "O", shiftKey: true });
     fireEvent.keyDown(screen.getByLabelText("Hermes prompt"), { key: "o" });
     expect(screen.getByRole("navigation", { name: /map outline/i })).toBeInTheDocument();
   });
@@ -693,6 +694,22 @@ describe("ProjectMode outline and collapse", () => {
       expect(screen.getByTestId("side-panel")).toHaveAttribute("data-node-id", "n-root"),
     );
     expect(screen.queryByText("Child")).not.toBeInTheDocument();
+  });
+
+  it("cancels link mode when the link source is hidden by collapse", async () => {
+    renderProject();
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /^outline$/i }));
+    fireEvent.click(screen.getByText("Child").closest("button")!);
+    await waitFor(() =>
+      expect(screen.getByTestId("side-panel")).toHaveAttribute("data-node-id", "n-child"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /start link/i }));
+    expect(screen.getByText(/choose a node to link to/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse branch" }));
+    await waitFor(() =>
+      expect(screen.queryByText(/choose a node to link to/i)).not.toBeInTheDocument(),
+    );
   });
 
   it("resets collapse state when the map changes", async () => {

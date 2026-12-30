@@ -1474,6 +1474,11 @@ select {
   stroke: var(--accent);
 }
 
+.node-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .node-card {
   position: absolute;
   width: 220px;

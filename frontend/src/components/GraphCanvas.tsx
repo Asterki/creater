@@ -165,7 +165,7 @@ export function GraphCanvas({
   const [cardSizes, setCardSizes] = useState<Record<string, { width: number; height: number }>>(
     {},
   );
-  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const cardRefs = useRef<Record<string, HTMLElement | null>>({});
   const cardSizesRef = useRef<Record<string, { width: number; height: number }>>({});
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef<DragState | null>(null);
@@ -276,11 +276,15 @@ export function GraphCanvas({
 
   const parentIds = useMemo(() => {
     const ids = new Set<string>();
+    const nodeIds = new Set(nodes.map((node) => node.id));
     for (const node of nodes) {
-      if (node.parent) ids.add(node.parent);
+      if (!node.parent || node.parent === node.id) continue;
+      if (!graveyard && node.status === "rejected") continue;
+      if (!nodeIds.has(node.parent)) continue;
+      ids.add(node.parent);
     }
     return ids;
-  }, [nodes]);
+  }, [nodes, graveyard]);
 
   const visibleNodes = useMemo(
     () =>
@@ -614,7 +618,7 @@ export function GraphCanvas({
   };
 
   const handleNodePointerDown = (
-    event: ReactPointerEvent<HTMLDivElement>,
+    event: ReactPointerEvent<HTMLElement>,
     nodeId: string,
   ) => {
     if (event.button !== 0) return;
@@ -643,7 +647,7 @@ export function GraphCanvas({
   };
 
   const handleNodePointerMove = (
-    event: ReactPointerEvent<HTMLDivElement>,
+    event: ReactPointerEvent<HTMLElement>,
     nodeId: string,
   ) => {
     const drag = dragRef.current;
@@ -694,7 +698,7 @@ export function GraphCanvas({
   };
 
   const handleNodePointerUp = (
-    event: ReactPointerEvent<HTMLDivElement>,
+    event: ReactPointerEvent<HTMLElement>,
     nodeId: string,
   ) => {
     const drag = dragRef.current;
@@ -905,7 +909,7 @@ export function GraphCanvas({
           const isRejected = node.status === "rejected";
           const reason = node.rejected_reason || "No reason recorded";
           return (
-            <div
+            <article
               key={node.id}
               ref={(element) => {
                 cardRefs.current[node.id] = element;
@@ -927,10 +931,9 @@ export function GraphCanvas({
                 .join(" ")}
               data-color={node.color}
               style={{ left: point.x, top: point.y }}
-              role="button"
               tabIndex={0}
               aria-label={`${node.type}: ${node.title} (${node.status}${node.draft ? ", draft" : ""})`}
-              aria-pressed={node.id === selectedId}
+              aria-current={node.id === selectedId ? "true" : undefined}
               title={isRejected ? `Rejected: ${reason}` : node.title}
               onPointerDown={(event) => handleNodePointerDown(event, node.id)}
               onPointerMove={(event) => handleNodePointerMove(event, node.id)}
@@ -945,7 +948,7 @@ export function GraphCanvas({
                 if (direction) {
                   event.preventDefault();
                   event.stopPropagation();
-                  selectInDirection(node.id, direction[0], direction[1]);
+                  selectInDirection(selectedId ?? node.id, direction[0], direction[1]);
                   return;
                 }
                 if (event.key === "Enter" || event.key === " ") {
@@ -1006,7 +1009,7 @@ export function GraphCanvas({
                   <span>{reason}</span>
                 </div>
               )}
-            </div>
+            </article>
           );
         })}
       </div>

@@ -33,7 +33,6 @@ export function hiddenDescendantIds(
       for (const kid of children.get(id) ?? []) stack.push(kid);
     }
   }
-  for (const collapsedId of collapsedIds) hidden.delete(collapsedId);
   return hidden;
 }
 

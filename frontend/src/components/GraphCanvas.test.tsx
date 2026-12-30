@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
@@ -211,6 +212,52 @@ describe("GraphCanvas collapse", () => {
     expect(onToggleCollapse).toHaveBeenCalledWith("n-root");
   });
 
+  it("hides a collapsed node and its descendants when an ancestor is also collapsed", () => {
+    render(
+      <GraphCanvas
+        nodes={[
+          node("n-root", { type: "idea", title: "Root", pos: [0, 0] }),
+          node("n-child", { title: "Child", parent: "n-root", pos: [300, 0] }),
+          node("n-grand", { title: "Grand", parent: "n-child", pos: [600, 0] }),
+        ]}
+        selectedId={null}
+        graveyard
+        onSelect={vi.fn()}
+        onError={vi.fn()}
+        collapsedIds={new Set(["n-root", "n-child"])}
+        onToggleCollapse={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Root")).toBeInTheDocument();
+    expect(screen.queryByText("Child")).not.toBeInTheDocument();
+    expect(screen.queryByText("Grand")).not.toBeInTheDocument();
+  });
+
+  it("does not show a collapse chevron when the only child is filtered out", () => {
+    render(
+      <GraphCanvas
+        nodes={[
+          node("n-root", { type: "idea", title: "Root", pos: [0, 0] }),
+          node("n-child", {
+            title: "Rejected child",
+            parent: "n-root",
+            status: "rejected",
+            pos: [300, 0],
+          }),
+        ]}
+        selectedId={null}
+        graveyard={false}
+        onSelect={vi.fn()}
+        onError={vi.fn()}
+        collapsedIds={new Set()}
+        onToggleCollapse={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Collapse branch" })).not.toBeInTheDocument();
+  });
+
   it("hides all descendants of a collapsed parent but keeps the parent visible", () => {
     render(
       <GraphCanvas
@@ -235,9 +282,9 @@ describe("GraphCanvas collapse", () => {
 });
 
 describe("GraphCanvas keyboard navigation", () => {
-  it("moves selection to the nearest node in the arrow direction and keeps it when none exists", () => {
-    const onSelect = vi.fn();
-    render(
+  function ArrowHarness({ onSelect }: { onSelect: (id: string | null) => void }) {
+    const [selectedId, setSelectedId] = useState<string | null>("n-root");
+    return (
       <GraphCanvas
         nodes={[
           node("n-left", { title: "Left", pos: [-300, 0] }),
@@ -246,12 +293,20 @@ describe("GraphCanvas keyboard navigation", () => {
           node("n-far", { title: "Far", parent: "n-root", pos: [600, 0] }),
           node("n-up", { title: "Up", parent: "n-root", pos: [0, -300] }),
         ]}
-        selectedId="n-root"
+        selectedId={selectedId}
         graveyard
-        onSelect={onSelect}
+        onSelect={(id) => {
+          onSelect(id);
+          setSelectedId(id);
+        }}
         onError={vi.fn()}
-      />,
+      />
     );
+  }
+
+  it("moves selection to the nearest node in the arrow direction and keeps it when none exists", () => {
+    const onSelect = vi.fn();
+    render(<ArrowHarness onSelect={onSelect} />);
 
     const rootCard = screen.getByText("Root").closest(".node-card")!;
     fireEvent.keyDown(rootCard, { key: "ArrowRight" });
@@ -267,6 +322,38 @@ describe("GraphCanvas keyboard navigation", () => {
     fireEvent(farCard, event);
     expect(event.defaultPrevented).toBe(true);
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("continues navigating on repeated arrow presses while the same card stays focused", () => {
+    function RepeatedArrowHarness() {
+      const [selectedId, setSelectedId] = useState<string | null>("n-root");
+      return (
+        <GraphCanvas
+          nodes={[
+            node("n-root", { type: "idea", title: "Root", pos: [0, 0] }),
+            node("n-right", { title: "Right", parent: "n-root", pos: [300, 0] }),
+            node("n-next", { title: "Next", parent: "n-right", pos: [600, 0] }),
+          ]}
+          selectedId={selectedId}
+          graveyard
+          onSelect={setSelectedId}
+          onError={vi.fn()}
+        />
+      );
+    }
+    render(<RepeatedArrowHarness />);
+
+    const focusedRoot = screen.getByText("Root").closest(".node-card")!;
+    fireEvent.keyDown(focusedRoot, { key: "ArrowRight" });
+    expect(screen.getByText("Right").closest(".node-card")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    fireEvent.keyDown(focusedRoot, { key: "ArrowRight" });
+    expect(screen.getByText("Next").closest(".node-card")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
   });
 
   it("selects the focused card with Enter or Space", () => {
