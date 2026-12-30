@@ -22,6 +22,8 @@ function node(id: string, overrides: Partial<NodeSummary> = {}): NodeSummary {
     draft: false,
     pos: [0, 0],
     tags: [],
+    color: "neutral",
+    icon: "default",
     ...overrides,
   };
 }
@@ -68,6 +70,28 @@ describe("GraphCanvas node cards", () => {
     const card = screen.getByText("What next?").closest(".node-card")!;
     expect(card).toHaveTextContent("rejected");
     expect(card.querySelector(".question-glyph")).not.toBeInTheDocument();
+  });
+
+  it("renders color and icon overrides while keeping the type icon by default", () => {
+    renderGraph([
+      node("n-root", { type: "idea", title: "Root idea" }),
+      node("n-styled", {
+        type: "concept",
+        title: "Styled node",
+        parent: "n-root",
+        color: "red",
+        icon: "flag",
+      }),
+    ]);
+
+    const root = screen.getByText("Root idea").closest(".node-card")!;
+    expect(root).toHaveAttribute("data-color", "neutral");
+    expect(root.querySelector(".lucide-lightbulb")).toBeInTheDocument();
+
+    const styled = screen.getByText("Styled node").closest(".node-card")!;
+    expect(styled).toHaveAttribute("data-color", "red");
+    expect(styled.querySelector(".lucide-flag")).toBeInTheDocument();
+    expect(styled.querySelector(".lucide-circle")).not.toBeInTheDocument();
   });
 
   it("draws parent edges with an arrowhead outside the child card", () => {

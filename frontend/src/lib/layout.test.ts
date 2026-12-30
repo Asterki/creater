@@ -16,6 +16,8 @@ function node(id: string, overrides: Partial<NodeSummary> = {}): NodeSummary {
     draft: false,
     pos: null,
     tags: [],
+    color: "neutral",
+    icon: "default",
     ...overrides,
   };
 }

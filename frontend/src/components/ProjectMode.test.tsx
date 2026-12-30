@@ -125,6 +125,8 @@ const root: NodeSummary = {
   draft: false,
   pos: null,
   tags: [],
+  color: "neutral",
+  icon: "default",
 };
 
 const child: NodeSummary = {
@@ -139,6 +141,8 @@ const child: NodeSummary = {
   draft: false,
   pos: null,
   tags: [],
+  color: "neutral",
+  icon: "default",
 };
 
 const map: MapRecord = {

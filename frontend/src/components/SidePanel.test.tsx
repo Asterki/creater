@@ -28,6 +28,8 @@ const node: NodeRecord = {
   draft: false,
   pos: null,
   tags: [],
+  color: "neutral",
+  icon: "default",
   body: "Daily streak",
   created: "2026-12-29T00:00:00Z",
   updated: "2026-12-29T00:00:00Z",
@@ -55,6 +57,8 @@ const map: MapRecord = {
       draft: false,
       pos: null,
       tags: [],
+      color: "neutral",
+      icon: "default",
     },
     {
       id: node.id,
@@ -68,6 +72,8 @@ const map: MapRecord = {
       draft: false,
       pos: null,
       tags: [],
+      color: "neutral",
+      icon: "default",
     },
   ],
 };
@@ -105,7 +111,7 @@ describe("SidePanel actions", () => {
 
   it("uses buttons instead of selects and calls actions directly", async () => {
     const handlers = renderPanel();
-    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /type/i })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /^question$/i }));
     await waitFor(() =>
@@ -175,6 +181,25 @@ describe("SidePanel actions", () => {
     await waitFor(() =>
       expect(api.patchNode).toHaveBeenCalledWith("n-abc123", { tags: [] }),
     );
+  });
+
+  it("updates node color and icon through appearance selects", async () => {
+    const handlers = renderPanel();
+    const color = screen.getByLabelText("Color");
+    expect(color).toHaveValue("neutral");
+    fireEvent.change(color, { target: { value: "purple" } });
+    await waitFor(() =>
+      expect(api.patchNode).toHaveBeenCalledWith("n-abc123", { color: "purple" }),
+    );
+    await waitFor(() => expect(handlers.onChanged).toHaveBeenCalledTimes(1));
+
+    const icon = screen.getByLabelText("Icon");
+    expect(icon).toHaveValue("default");
+    fireEvent.change(icon, { target: { value: "star" } });
+    await waitFor(() =>
+      expect(api.patchNode).toHaveBeenLastCalledWith("n-abc123", { icon: "star" }),
+    );
+    await waitFor(() => expect(handlers.onChanged).toHaveBeenCalledTimes(2));
   });
 
   it("loads related ideas and opens the chosen cross-map node", async () => {

@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { LayoutGrid, Minus, Plus, Scan } from "lucide-react";
+import { Flag, LayoutGrid, Minus, Plus, Scan, Star } from "lucide-react";
 import { api, errorMessage } from "../api";
 import {
   NODE_COLLISION_RADIUS,
@@ -25,8 +25,26 @@ import {
 } from "../lib/canvasPhysics";
 import { computeRadialLayout } from "../lib/layout";
 import { ensureNodeVisible, visibleViewportRect } from "../lib/viewport";
-import type { NodeSummary, Point } from "../types";
+import type { NodeIcon, NodeSummary, NodeType, Point } from "../types";
 import { NodeTypeIcon, StatusGlyph } from "./NodeTypeIcon";
+
+const ICON_TO_TYPE: Record<
+  Exclude<NodeIcon, "default" | "star" | "flag">,
+  NodeType
+> = {
+  lightbulb: "idea",
+  question: "question",
+  decision: "decision",
+  evidence: "evidence",
+  branch: "branch",
+};
+
+function NodeCardIcon({ type, icon }: { type: NodeType; icon: NodeIcon }) {
+  if (icon === "default") return <NodeTypeIcon type={type} />;
+  if (icon === "star") return <Star size={15} strokeWidth={1.8} aria-hidden="true" />;
+  if (icon === "flag") return <Flag size={15} strokeWidth={1.8} aria-hidden="true" />;
+  return <NodeTypeIcon type={ICON_TO_TYPE[icon]} />;
+}
 
 interface GraphCanvasProps {
   nodes: NodeSummary[];
@@ -824,6 +842,7 @@ export function GraphCanvas({
               ]
                 .filter(Boolean)
                 .join(" ")}
+              data-color={node.color}
               style={{ left: point.x, top: point.y }}
               role="button"
               tabIndex={0}
@@ -851,7 +870,7 @@ export function GraphCanvas({
             >
               <div className="node-card-top">
                 <span className="node-type-icon" title={node.type}>
-                  <NodeTypeIcon type={node.type} />
+                  <NodeCardIcon type={node.type} icon={node.icon} />
                 </span>
                 <span className="node-badges">
                   <StatusGlyph status={node.status} />

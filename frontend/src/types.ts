@@ -10,6 +10,17 @@ export const NODE_TYPES = [
   "project",
 ] as const;
 export const NODE_STATUSES = ["active", "answered", "parked", "rejected", "committed"] as const;
+export const NODE_COLORS = ["neutral", "green", "blue", "purple", "amber", "red"] as const;
+export const NODE_ICONS = [
+  "default",
+  "lightbulb",
+  "question",
+  "decision",
+  "evidence",
+  "branch",
+  "star",
+  "flag",
+] as const;
 export const LINK_RELS = [
   "leads-to",
   "depends-on",
@@ -27,6 +38,8 @@ export const LINK_RELS = [
 export type MapStatus = (typeof MAP_STATUSES)[number];
 export type NodeType = (typeof NODE_TYPES)[number];
 export type NodeStatus = (typeof NODE_STATUSES)[number];
+export type NodeColor = (typeof NODE_COLORS)[number];
+export type NodeIcon = (typeof NODE_ICONS)[number];
 export type LinkRel = (typeof LINK_RELS)[number];
 export type SynthesisStyle = "brief" | "outline" | "decision-memo" | "research-summary";
 
@@ -60,6 +73,8 @@ export interface NodeSummary {
   answered_at?: string | null;
   rejected_reason?: string | null;
   tags: string[];
+  color: NodeColor;
+  icon: NodeIcon;
 }
 
 export interface NodeRecord extends NodeSummary {

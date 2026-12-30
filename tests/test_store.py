@@ -127,6 +127,70 @@ def test_legacy_node_file_without_or_malformed_tags_defaults_to_empty(store, mak
     assert store.get_map(map_record["id"])["nodes"][0]["tags"] == []
 
 
+def test_node_color_and_icon_defaults_update_and_persist(store, make_map):
+    map_record, center = make_map("Appearance")
+    node = store.add_node(map_record["id"], "concept", "Styled", parent=center["id"])
+    assert node["color"] == "neutral"
+    assert node["icon"] == "default"
+    loaded = {item["id"]: item for item in store.get_map(map_record["id"])["nodes"]}
+    assert loaded[node["id"]]["color"] == "neutral"
+    assert loaded[node["id"]]["icon"] == "default"
+
+    updated = store.update_node(node["id"], {"color": "purple", "icon": "star"})
+    assert updated["color"] == "purple"
+    assert updated["icon"] == "star"
+    assert store.get_node(node["id"])["color"] == "purple"
+    assert store.get_node(node["id"])["icon"] == "star"
+    loaded = {item["id"]: item for item in store.get_map(map_record["id"])["nodes"]}
+    assert loaded[node["id"]]["color"] == "purple"
+    assert loaded[node["id"]]["icon"] == "star"
+
+    renamed = store.update_node(node["id"], {"title": "Renamed"})
+    assert renamed["color"] == "purple"
+    assert renamed["icon"] == "star"
+    assert store.update_node(node["id"], {"color": None, "icon": None})["color"] == "neutral"
+    assert store.get_node(node["id"])["icon"] == "default"
+
+    raw = (store.maps_dir / map_record["id"] / "nodes" / f"{node['id']}.md").read_text()
+    assert raw.index("tags:") < raw.index("color:") < raw.index("icon:")
+
+
+def test_node_color_and_icon_reject_invalid_values(store, make_map):
+    map_record, center = make_map("Appearance invalid")
+    with pytest.raises(StoreError, match="color"):
+        store.add_node(map_record["id"], "concept", "Bad", parent=center["id"], color="orange")
+    with pytest.raises(StoreError, match="icon"):
+        store.add_node(map_record["id"], "concept", "Bad", parent=center["id"], icon="rocket")
+    node = store.add_node(map_record["id"], "concept", "Good", parent=center["id"])
+    with pytest.raises(StoreError, match="color"):
+        store.update_node(node["id"], {"color": "orange"})
+    with pytest.raises(StoreError, match="icon"):
+        store.update_node(node["id"], {"icon": "rocket"})
+    with pytest.raises(StoreError, match="color"):
+        store.update_node(node["id"], {"color": 12})
+    assert store.get_node(node["id"])["color"] == "neutral"
+    assert store.get_node(node["id"])["icon"] == "default"
+
+
+def test_legacy_node_color_and_icon_fall_back_to_defaults(store, make_map):
+    map_record, center = make_map("Legacy appearance")
+    path = store.maps_dir / map_record["id"] / "nodes" / f"{center['id']}.md"
+    raw = path.read_text()
+    stripped = re.sub(r"^(?:color|icon):.*\n", "", raw, flags=re.MULTILINE)
+    path.write_text(stripped)
+    assert store.get_node(center["id"])["color"] == "neutral"
+    assert store.get_node(center["id"])["icon"] == "default"
+    summary = store.get_map(map_record["id"])["nodes"][0]
+    assert summary["color"] == "neutral"
+    assert summary["icon"] == "default"
+
+    malformed = re.sub(r"^color:.*$", "color: orange", raw, flags=re.MULTILINE)
+    malformed = re.sub(r"^icon:.*$", "icon: rocket", malformed, flags=re.MULTILINE)
+    path.write_text(malformed)
+    assert store.get_node(center["id"])["color"] == "neutral"
+    assert store.get_node(center["id"])["icon"] == "default"
+
+
 def test_map_outcome_defaults_persists_and_validates(store, make_map):
     map_record, _ = make_map("Outcome")
     assert map_record["outcome"] == ""

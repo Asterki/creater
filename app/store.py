@@ -43,6 +43,17 @@ from .git_layer import GitLayer
 MAP_STATUSES = {"shaping", "parked", "committed", "archived"}
 NODE_TYPES = {"idea", "concept", "question", "decision", "evidence", "branch", "brief", "project"}
 NODE_STATUSES = {"active", "answered", "parked", "rejected", "committed"}
+NODE_COLORS = {"neutral", "green", "blue", "purple", "amber", "red"}
+NODE_ICONS = {
+    "default",
+    "lightbulb",
+    "question",
+    "decision",
+    "evidence",
+    "branch",
+    "star",
+    "flag",
+}
 SYNTHESIS_STYLES = {"brief", "outline", "decision-memo", "research-summary"}
 _SYNTHESIS_LABELS = {
     "brief": "Brief",
@@ -93,7 +104,7 @@ MAP_KEYS = ("id", "title", "status", "created", "updated", "tags", "outcome")
 MAX_OUTCOME_LENGTH = 20000
 MAX_SNAPSHOT_LABEL_LENGTH = 120
 MAX_UNDO_STATES = 20
-COMPARE_FIELDS = ("title", "body", "type", "status", "tags", "parent", "edges", "pos")
+COMPARE_FIELDS = ("title", "body", "type", "status", "tags", "color", "icon", "parent", "edges", "pos")
 SNAPSHOT_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 PACKAGE_KEYS = ("package", "title", "generated", "status")
 NODE_KEYS = (
@@ -111,6 +122,8 @@ NODE_KEYS = (
     "answered_at",
     "rejected_reason",
     "tags",
+    "color",
+    "icon",
 )
 
 
@@ -266,9 +279,27 @@ def _node_tags(raw: Any, *, strict: bool) -> list[str]:
     return tags
 
 
+def _node_option(
+    raw: Any, allowed: set[str], default: str, field: str, *, strict: bool
+) -> str:
+    if raw is None:
+        return default
+    if not isinstance(raw, str) or raw not in allowed:
+        if strict:
+            raise StoreError(f"invalid node {field}: {raw}")
+        return default
+    return raw
+
+
 def _node_from_metadata(metadata: dict[str, Any], body: str) -> dict[str, Any]:
     node = {key: metadata.get(key) for key in NODE_KEYS}
     node["tags"] = _node_tags(node.get("tags"), strict=False)
+    node["color"] = _node_option(
+        node.get("color"), NODE_COLORS, "neutral", "color", strict=False
+    )
+    node["icon"] = _node_option(
+        node.get("icon"), NODE_ICONS, "default", "icon", strict=False
+    )
     node["body"] = body
     return node
 
@@ -312,6 +343,8 @@ def _summary(node: dict[str, Any]) -> dict[str, Any]:
             "answered_at",
             "rejected_reason",
             "tags",
+            "color",
+            "icon",
         )
     }
     summary["snippet"] = _inline_summary(str(node.get("body", "")))[:160]
@@ -686,7 +719,15 @@ class Store:
             raise invalid
         node_keys = {*NODE_KEYS, "body"}
         for node in nodes:
-            if not isinstance(node, dict) or set(node) != node_keys:
+            if not isinstance(node, dict):
+                raise invalid
+            node["color"] = _node_option(
+                node.get("color"), NODE_COLORS, "neutral", "color", strict=False
+            )
+            node["icon"] = _node_option(
+                node.get("icon"), NODE_ICONS, "default", "icon", strict=False
+            )
+            if set(node) != node_keys:
                 raise invalid
             node_id = node.get("id")
             if not isinstance(node_id, str) or not re.fullmatch(r"n-[0-9a-z]{6}", node_id):
@@ -979,6 +1020,12 @@ class Store:
         if not isinstance(node.get("title"), str) or not node["title"].strip():
             raise StoreError("node title must not be empty")
         node["tags"] = _node_tags(node.get("tags"), strict=True)
+        node["color"] = _node_option(
+            node.get("color"), NODE_COLORS, "neutral", "color", strict=True
+        )
+        node["icon"] = _node_option(
+            node.get("icon"), NODE_ICONS, "default", "icon", strict=True
+        )
         if not isinstance(node.get("draft"), bool):
             raise StoreError("draft must be a boolean")
         if node.get("parent") is not None and not isinstance(node.get("parent"), str):
@@ -1268,6 +1315,8 @@ class Store:
         edges: list[dict[str, str]] | None = None,
         draft: bool = True,
         tags: list[str] | None = None,
+        color: str | None = "neutral",
+        icon: str | None = "default",
     ) -> dict[str, Any]:
         with self._lock:
             metadata, _ = self._read_map(map_id)
@@ -1288,6 +1337,8 @@ class Store:
                 "answered_at": None,
                 "rejected_reason": None,
                 "tags": tags,
+                "color": color,
+                "icon": icon,
                 "body": body,
             }
             proposed = [*nodes, node]
@@ -1300,7 +1351,10 @@ class Store:
             return node
 
     def update_node(self, node_id: str, changes: dict[str, Any], *, ui_save: bool = False) -> dict[str, Any]:
-        allowed = {"title", "body", "type", "status", "pos", "rejected_reason", "draft", "tags"}
+        allowed = {
+            "title", "body", "type", "status", "pos", "rejected_reason",
+            "draft", "tags", "color", "icon",
+        }
         unknown = set(changes) - allowed
         if unknown:
             raise StoreError(f"unsupported node fields: {', '.join(sorted(unknown))}")

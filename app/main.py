@@ -185,6 +185,8 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None) 
             payload.get("edges"),
             payload.get("draft", False),
             payload.get("tags"),
+            payload.get("color"),
+            payload.get("icon"),
         )
 
     @app.get("/api/nodes/{node_id}")

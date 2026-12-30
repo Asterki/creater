@@ -13,9 +13,13 @@ import {
 import { api, errorMessage } from "../api";
 import { movesFor, type ThinkingMoveId } from "../lib/thinkingMoves";
 import {
+  NODE_COLORS,
+  NODE_ICONS,
   NODE_TYPES,
   type LinkRel,
   type MapRecord,
+  type NodeColor,
+  type NodeIcon,
   type NodeRecord,
   type NodeStatus,
   type NodeType,
@@ -151,6 +155,22 @@ export function SidePanel({
       await api.patchNode(node.id, payload);
       onChanged();
     }, "Could not change status").catch(() => undefined);
+  }
+
+  function handleColorChange(nextColor: NodeColor) {
+    if (!node) return;
+    run(async () => {
+      await api.patchNode(node.id, { color: nextColor });
+      onChanged();
+    }, "Could not change color").catch(() => undefined);
+  }
+
+  function handleIconChange(nextIcon: NodeIcon) {
+    if (!node) return;
+    run(async () => {
+      await api.patchNode(node.id, { icon: nextIcon });
+      onChanged();
+    }, "Could not change icon").catch(() => undefined);
   }
 
   function handlePark() {
@@ -641,6 +661,42 @@ export function SidePanel({
                 <span>{node.rejected_reason}</span>
               </div>
             )}
+          </section>
+
+          <section className="panel-section">
+            <div className="panel-section-head">
+              <h3>Appearance</h3>
+            </div>
+            <div className="meta-grid">
+              <label className="meta-field">
+                <span className="meta-label">Color</span>
+                <select
+                  value={node.color}
+                  onChange={(event) => handleColorChange(event.target.value as NodeColor)}
+                  disabled={busy}
+                >
+                  {NODE_COLORS.map((color) => (
+                    <option key={color} value={color}>
+                      {color[0].toUpperCase() + color.slice(1)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="meta-field">
+                <span className="meta-label">Icon</span>
+                <select
+                  value={node.icon}
+                  onChange={(event) => handleIconChange(event.target.value as NodeIcon)}
+                  disabled={busy}
+                >
+                  {NODE_ICONS.map((icon) => (
+                    <option key={icon} value={icon}>
+                      {icon[0].toUpperCase() + icon.slice(1)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
           </section>
 
           <section className="panel-section">

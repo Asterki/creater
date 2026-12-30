@@ -32,6 +32,19 @@
   --purple: #8250df;
   --purple-soft: #fbefff;
 
+  --node-neutral: #57606a;
+  --node-green: #1a7f37;
+  --node-blue: #0969da;
+  --node-purple: #8250df;
+  --node-amber: #9a6700;
+  --node-red: #cf222e;
+  --node-neutral-border: var(--border);
+  --node-green-border: rgba(26, 127, 55, 0.35);
+  --node-blue-border: rgba(9, 105, 218, 0.35);
+  --node-purple-border: rgba(130, 80, 223, 0.35);
+  --node-amber-border: rgba(154, 103, 0, 0.35);
+  --node-red-border: rgba(207, 34, 46, 0.35);
+
   --primary-border: rgba(31, 136, 61, 0.3);
   --accent-border: rgba(9, 105, 218, 0.3);
   --danger-border: rgba(207, 34, 46, 0.28);
@@ -96,6 +109,19 @@
   --warning-soft: #272115;
   --purple: #bc8cff;
   --purple-soft: #2a1f3d;
+
+  --node-neutral: #8b949e;
+  --node-green: #3fb950;
+  --node-blue: #58a6ff;
+  --node-purple: #bc8cff;
+  --node-amber: #d29922;
+  --node-red: #f85149;
+  --node-neutral-border: var(--border);
+  --node-green-border: rgba(63, 185, 80, 0.4);
+  --node-blue-border: rgba(88, 166, 255, 0.4);
+  --node-purple-border: rgba(188, 140, 255, 0.4);
+  --node-amber-border: rgba(210, 153, 34, 0.4);
+  --node-red-border: rgba(248, 81, 73, 0.4);
 
   --primary-border: rgba(63, 185, 80, 0.4);
   --accent-border: rgba(88, 166, 255, 0.4);
@@ -1363,6 +1389,40 @@ select {
     filter 160ms ease;
 }
 
+.node-card[data-color="neutral"] {
+  --node-accent: var(--node-neutral);
+  --node-accent-border: var(--node-neutral-border);
+}
+
+.node-card[data-color="green"] {
+  --node-accent: var(--node-green);
+  --node-accent-border: var(--node-green-border);
+}
+
+.node-card[data-color="blue"] {
+  --node-accent: var(--node-blue);
+  --node-accent-border: var(--node-blue-border);
+}
+
+.node-card[data-color="purple"] {
+  --node-accent: var(--node-purple);
+  --node-accent-border: var(--node-purple-border);
+}
+
+.node-card[data-color="amber"] {
+  --node-accent: var(--node-amber);
+  --node-accent-border: var(--node-amber-border);
+}
+
+.node-card[data-color="red"] {
+  --node-accent: var(--node-red);
+  --node-accent-border: var(--node-red-border);
+}
+
+.node-card[data-color]:not([data-color="neutral"]) {
+  border-color: var(--node-accent-border);
+}
+
 .node-card:hover {
   border-color: var(--border-strong);
 }
@@ -1444,6 +1504,10 @@ select {
   color: var(--success);
 }
 
+.node-card[data-color]:not([data-color="neutral"]) .node-type-icon {
+  color: var(--node-accent);
+}
+
 .node-badges {
   display: inline-flex;
   align-items: center;
@@ -1512,8 +1576,16 @@ select {
   text-align: center;
 }
 
+.node-card.is-center:not([data-color="neutral"]) {
+  border-color: var(--node-accent-border);
+}
+
 .node-card.is-center:hover {
   border-color: var(--accent);
+}
+
+.node-card.is-center:not([data-color="neutral"]):hover {
+  border-color: var(--node-accent-border);
 }
 
 .node-card.is-center.is-selected {

@@ -152,6 +152,8 @@ describe("HistoryDialog", () => {
       draft: false,
       pos: null,
       tags: [],
+      color: "neutral" as const,
+      icon: "default" as const,
       body: "",
       created: "2026-12-29T12:00:00Z",
       updated: "2026-12-29T12:00:00Z",

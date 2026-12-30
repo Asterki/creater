@@ -122,9 +122,15 @@ def build_mcp(store: Store) -> FastMCP:
         edges: list[dict[str, str]] | None = None,
         draft: bool = True,
         tags: list[str] | None = None,
+        color: str | None = None,
+        icon: str | None = None,
     ) -> dict[str, Any]:
-        """Add a draft node to a map."""
-        return result(lambda: store.add_node(map_id, type, title, body, parent, edges, draft, tags))
+        """Add a draft node to a map with optional color/icon appearance."""
+        return result(
+            lambda: store.add_node(
+                map_id, type, title, body, parent, edges, draft, tags, color, icon
+            )
+        )
 
     @server.tool()
     def update_node(
@@ -137,8 +143,10 @@ def build_mcp(store: Store) -> FastMCP:
         rejected_reason: str | None = None,
         draft: bool | None = None,
         tags: list[str] | None = None,
+        color: str | None = None,
+        icon: str | None = None,
     ) -> dict[str, Any]:
-        """Partially update a node."""
+        """Partially update a node, including optional color/icon appearance."""
         changes = {
             key: value
             for key, value in {
@@ -150,6 +158,8 @@ def build_mcp(store: Store) -> FastMCP:
                 "rejected_reason": rejected_reason,
                 "draft": draft,
                 "tags": tags,
+                "color": color,
+                "icon": icon,
             }.items()
             if value is not None
         }
