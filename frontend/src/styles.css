@@ -1392,34 +1392,42 @@ select {
 .node-card[data-color="neutral"] {
   --node-accent: var(--node-neutral);
   --node-accent-border: var(--node-neutral-border);
+  --node-center-border: var(--accent);
+  border-color: var(--node-accent-border);
 }
 
 .node-card[data-color="green"] {
   --node-accent: var(--node-green);
   --node-accent-border: var(--node-green-border);
+  --node-center-border: var(--node-green-border);
+  border-color: var(--node-accent-border);
 }
 
 .node-card[data-color="blue"] {
   --node-accent: var(--node-blue);
   --node-accent-border: var(--node-blue-border);
+  --node-center-border: var(--node-blue-border);
+  border-color: var(--node-accent-border);
 }
 
 .node-card[data-color="purple"] {
   --node-accent: var(--node-purple);
   --node-accent-border: var(--node-purple-border);
+  --node-center-border: var(--node-purple-border);
+  border-color: var(--node-accent-border);
 }
 
 .node-card[data-color="amber"] {
   --node-accent: var(--node-amber);
   --node-accent-border: var(--node-amber-border);
+  --node-center-border: var(--node-amber-border);
+  border-color: var(--node-accent-border);
 }
 
 .node-card[data-color="red"] {
   --node-accent: var(--node-red);
   --node-accent-border: var(--node-red-border);
-}
-
-.node-card[data-color]:not([data-color="neutral"]) {
+  --node-center-border: var(--node-red-border);
   border-color: var(--node-accent-border);
 }
 
@@ -1569,23 +1577,23 @@ select {
   width: 320px;
   min-height: 160px;
   padding: 18px 20px;
-  border: 2px solid var(--accent);
+  border: 2px solid var(--node-center-border, var(--accent));
   border-radius: 10px;
   background: linear-gradient(180deg, var(--accent-soft), var(--surface-raised) 64%);
   box-shadow: var(--shadow-md);
   text-align: center;
 }
 
-.node-card.is-center:not([data-color="neutral"]) {
-  border-color: var(--node-accent-border);
-}
-
 .node-card.is-center:hover {
-  border-color: var(--accent);
+  border-color: var(--node-center-border, var(--accent));
 }
 
-.node-card.is-center:not([data-color="neutral"]):hover {
-  border-color: var(--node-accent-border);
+.node-card.is-center.is-draft {
+  border-color: var(--warning);
+}
+
+.node-card.is-center.is-rejected {
+  border-color: var(--danger);
 }
 
 .node-card.is-center.is-selected {
