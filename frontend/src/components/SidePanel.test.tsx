@@ -240,4 +240,39 @@ describe("SidePanel actions", () => {
     );
     expect(screen.getByRole("alert")).toHaveTextContent("disk full");
   });
+
+  it("hides non-destructively in presentation and keeps panel scroll intact", () => {
+    vi.mocked(api.relatedNodes).mockResolvedValue([]);
+    const props = {
+      map,
+      nodeId: node.id,
+      node,
+      onClose: vi.fn(),
+      onSelectNode: vi.fn(),
+      onEditNote: vi.fn(),
+      onStartLink: vi.fn(),
+      onChanged: vi.fn(),
+      onError: vi.fn(),
+      onThinkingMove: vi.fn(),
+      onOpenRelated: vi.fn(),
+    };
+    const { container, rerender } = render(<SidePanel {...props} />);
+    const scroll = container.querySelector(".panel-scroll") as HTMLElement;
+    scroll.scrollTop = 180;
+
+    rerender(<SidePanel {...props} presentation />);
+    const panel = container.querySelector(".side-panel") as HTMLElement;
+    expect(panel).not.toHaveAttribute("hidden");
+    expect(panel).toHaveClass("is-presentation-hidden");
+    expect(panel).toHaveAttribute("inert");
+    expect(panel).toHaveAttribute("aria-hidden", "true");
+    expect(container.querySelector(".panel-scroll")).toBe(scroll);
+    expect(scroll.scrollTop).toBe(180);
+
+    rerender(<SidePanel {...props} />);
+    expect(panel).not.toHaveClass("is-presentation-hidden");
+    expect(panel).not.toHaveAttribute("inert");
+    expect(container.querySelector(".panel-scroll")).toBe(scroll);
+    expect(scroll.scrollTop).toBe(180);
+  });
 });

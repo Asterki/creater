@@ -253,6 +253,13 @@ export function GraphCanvas({
     [panelInset, setTransform, viewportSize.width, viewportSize.height],
   );
 
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (!element) return;
+    if (presentation) element.setAttribute("inert", "");
+    else element.removeAttribute("inert");
+  }, [presentation]);
+
   const stopIdle = useCallback(() => {
     const simulation = idleRef.current;
     if (!simulation) return;
@@ -830,8 +837,9 @@ export function GraphCanvas({
     <div
       ref={viewportRef}
       className={`graph-viewport${panning ? " is-panning" : ""}${presentation ? " is-presentation" : ""}`}
-      tabIndex={0}
+      tabIndex={presentation ? -1 : 0}
       aria-label="Graph canvas"
+      aria-hidden={presentation || undefined}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
         const direction = ARROW_DIRECTIONS[event.key];
@@ -981,7 +989,7 @@ export function GraphCanvas({
                 .join(" ")}
               data-color={node.color}
               style={{ left: point.x, top: point.y }}
-              tabIndex={0}
+              tabIndex={presentation ? -1 : 0}
               aria-label={`${node.type}: ${node.title} (${node.status}${node.draft ? ", draft" : ""})`}
               aria-current={isSelected ? "true" : undefined}
               title={isRejected ? `Rejected: ${reason}` : node.title}

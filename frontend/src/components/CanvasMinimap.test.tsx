@@ -101,6 +101,45 @@ describe("CanvasMinimap", () => {
     expect(onPanTo.mock.calls.length).toBe(calls);
   });
 
+  it("updates the viewport indicator geometry from transform and viewport", () => {
+    const { container, rerender } = render(
+      <CanvasMinimap
+        nodes={nodes}
+        positions={positions}
+        transform={{ x: 0, y: 0, k: 1 }}
+        viewport={{ width: 1000, height: 700 }}
+        onPanTo={vi.fn()}
+      />,
+    );
+    const indicator = container.querySelector(".minimap-viewport") as SVGRectElement;
+    const initial = {
+      x: parseFloat(indicator.getAttribute("x") ?? "0"),
+      y: parseFloat(indicator.getAttribute("y") ?? "0"),
+      width: parseFloat(indicator.getAttribute("width") ?? "0"),
+      height: parseFloat(indicator.getAttribute("height") ?? "0"),
+    };
+    rerender(
+      <CanvasMinimap
+        nodes={nodes}
+        positions={positions}
+        transform={{ x: -200, y: -100, k: 2 }}
+        viewport={{ width: 1000, height: 700 }}
+        onPanTo={vi.fn()}
+      />,
+    );
+    const moved = container.querySelector(".minimap-viewport") as SVGRectElement;
+    const next = {
+      x: parseFloat(moved.getAttribute("x") ?? "0"),
+      y: parseFloat(moved.getAttribute("y") ?? "0"),
+      width: parseFloat(moved.getAttribute("width") ?? "0"),
+      height: parseFloat(moved.getAttribute("height") ?? "0"),
+    };
+    expect(next.x).not.toBeCloseTo(initial.x, 1);
+    expect(next.y).not.toBeCloseTo(initial.y, 1);
+    expect(next.width).toBeCloseTo(initial.width / 2);
+    expect(next.height).toBeCloseTo(initial.height / 2);
+  });
+
   it("stops pointer events from bubbling to the canvas", () => {
     const onParentDown = vi.fn();
     const onParentMove = vi.fn();

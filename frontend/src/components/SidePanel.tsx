@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   Ban,
   Check,
@@ -64,6 +64,7 @@ export function SidePanel({
   onOpenRelated,
   presentation = false,
 }: SidePanelProps) {
+  const panelRef = useRef<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [related, setRelated] = useState<RelatedNode[]>([]);
@@ -80,6 +81,13 @@ export function SidePanel({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
   const [tagsInput, setTagsInput] = useState("");
+
+  useEffect(() => {
+    const element = panelRef.current;
+    if (!element) return;
+    if (presentation) element.setAttribute("inert", "");
+    else element.removeAttribute("inert");
+  }, [presentation]);
 
   useEffect(() => {
     let cancelled = false;
@@ -279,9 +287,9 @@ export function SidePanel({
 
   return (
     <aside
+      ref={panelRef}
       className={`side-panel${presentation ? " is-presentation-hidden" : ""}`}
       aria-label="Node details"
-      hidden={presentation}
       aria-hidden={presentation || undefined}
     >
       <div className="panel-header">

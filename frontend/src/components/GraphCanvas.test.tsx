@@ -513,7 +513,12 @@ describe("GraphCanvas minimap and presentation", () => {
       />,
     );
     expect(screen.queryByRole("img", { name: "Map minimap" })).not.toBeInTheDocument();
-    expect(document.querySelector(".graph-viewport")).toHaveClass("is-presentation");
+    const viewport = document.querySelector(".graph-viewport") as HTMLElement;
+    expect(viewport).toHaveClass("is-presentation");
+    expect(viewport).toHaveAttribute("tabindex", "-1");
+    expect(viewport).toHaveAttribute("aria-hidden", "true");
+    expect(viewport).toHaveAttribute("inert");
+    expect(screen.getByText("Root").closest(".node-card")).toHaveAttribute("tabindex", "-1");
   });
 });
 

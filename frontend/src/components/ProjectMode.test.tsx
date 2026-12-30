@@ -91,7 +91,7 @@ vi.mock("./SidePanel", () => ({
       data-testid="side-panel"
       data-node-id={nodeId}
       data-presentation={presentation ? "true" : "false"}
-      hidden={presentation}
+      className={presentation ? "is-presentation-hidden" : undefined}
     >
       <button onClick={() => onStartLink(nodeId)}>start link</button>
       <button onClick={() => onEditNote("n-root")}>edit note</button>
@@ -956,6 +956,95 @@ describe("ProjectMode bulk actions", () => {
       expect(ids).not.toContain("n-grand");
     });
   });
+
+  it("keeps unrelated selected nodes when the primary node is hidden by collapse", async () => {
+    renderProject();
+    await waitFor(() => expect(screen.getByText("toggle n-leaf")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByText("toggle n-leaf"));
+    fireEvent.click(screen.getByText("toggle n-grand"));
+    expect(screen.getByTestId("graph-canvas")).toHaveAttribute(
+      "data-selected-ids",
+      "n-leaf,n-grand",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^outline$/i }));
+    const childRow = screen.getByText("Child").closest("li")!;
+    fireEvent.click(within(childRow).getByRole("button", { name: "Collapse branch" }));
+    expect(screen.queryByText("Grand")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^outline$/i }));
+    await waitFor(() =>
+      expect(screen.getByTestId("graph-canvas")).toHaveAttribute("data-selected-id", "n-child"),
+    );
+    const ids = screen.getByTestId("graph-canvas").getAttribute("data-selected-ids") ?? "";
+    expect(ids).toContain("n-leaf");
+    expect(ids).toContain("n-child");
+    expect(ids).not.toContain("n-grand");
+  });
+
+  it("requires confirmation before deleting and keeps selection on cancel", async () => {
+    renderProject();
+    await waitFor(() => expect(screen.getByText("toggle n-root")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("toggle n-root"));
+    fireEvent.click(screen.getByText("toggle n-child"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(api.deleteNode).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(api.deleteNode).not.toHaveBeenCalled();
+    expect(screen.getByTestId("graph-canvas")).toHaveAttribute(
+      "data-selected-ids",
+      "n-root,n-child",
+    );
+  });
+
+  it("supports Commit and Clear selection from the bulk bar", async () => {
+    renderProject();
+    await waitFor(() => expect(screen.getByText("toggle n-root")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("toggle n-root"));
+    fireEvent.click(screen.getByText("toggle n-child"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Commit" }));
+    await waitFor(() =>
+      expect(api.patchNode).toHaveBeenCalledWith("n-root", { status: "committed" }),
+    );
+    expect(api.patchNode).toHaveBeenCalledWith("n-child", { status: "committed" });
+    await waitFor(() =>
+      expect(screen.queryByRole("toolbar", { name: /bulk actions/i })).not.toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByText("toggle n-root"));
+    fireEvent.click(screen.getByText("toggle n-child"));
+    const callsBefore = vi.mocked(api.patchNode).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(screen.queryByRole("toolbar", { name: /bulk actions/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId("graph-canvas")).toHaveAttribute("data-selected-ids", "");
+    expect(api.patchNode).toHaveBeenCalledTimes(callsBefore);
+  });
+
+  it("only skips the center idea root, not other parent-null nodes", async () => {
+    const stray: NodeSummary = {
+      ...child,
+      id: "n-stray",
+      type: "concept",
+      parent: null,
+      title: "Stray",
+    };
+    vi.mocked(api.getMap).mockResolvedValue(structuredClone({ ...map, nodes: [root, stray] }));
+    renderProject();
+    await waitFor(() => expect(screen.getByText("toggle n-stray")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("toggle n-root"));
+    fireEvent.click(screen.getByText("toggle n-stray"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(api.deleteNode).toHaveBeenCalledWith("n-stray"));
+    expect(api.deleteNode).not.toHaveBeenCalledWith("n-root");
+  });
 });
 
 describe("ProjectMode presentation mode", () => {
@@ -983,13 +1072,16 @@ describe("ProjectMode presentation mode", () => {
     fireEvent.click(screen.getByText("select n-root"));
     await waitFor(() => expect(screen.getByTestId("side-panel")).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole("button", { name: /^presentation$/i }));
+    const presentationButton = screen.getByRole("button", { name: /^presentation$/i });
+    presentationButton.focus();
+    fireEvent.click(presentationButton);
     const exit = screen.getByRole("button", { name: "Exit presentation" });
     expect(exit).toHaveFocus();
     expect(screen.getByText("Root note")).toBeInTheDocument();
     expect(screen.getByTestId("graph-canvas")).toHaveAttribute("data-presentation", "true");
     expect(screen.queryByRole("banner")).not.toBeInTheDocument();
-    expect(screen.getByTestId("side-panel")).toHaveAttribute("hidden");
+    expect(screen.getByTestId("side-panel")).not.toHaveAttribute("hidden");
+    expect(screen.getByTestId("side-panel")).toHaveClass("is-presentation-hidden");
     expect(document.querySelector(".project-mode")).toHaveClass("is-presenting");
 
     fireEvent.keyDown(window, { key: "Escape" });
@@ -997,6 +1089,7 @@ describe("ProjectMode presentation mode", () => {
     expect(screen.getByRole("banner")).toBeInTheDocument();
     expect(screen.getByTestId("side-panel")).toHaveAttribute("data-node-id", "n-root");
     expect(screen.getByTestId("graph-canvas")).toHaveAttribute("data-selected-id", "n-root");
+    expect(screen.getByRole("button", { name: /^presentation$/i })).toHaveFocus();
   });
 
   it("falls back to the center root when nothing is selected", async () => {
@@ -1021,6 +1114,37 @@ describe("ProjectMode presentation mode", () => {
     fireEvent.keyDown(window, { key: "p" });
     expect(screen.getByRole("button", { name: "Exit presentation" })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "p" });
+    expect(screen.queryByRole("button", { name: "Exit presentation" })).not.toBeInTheDocument();
+  });
+
+  it("ignores p on select, contentEditable descendants, and while a dialog is open", async () => {
+    renderProject();
+    await waitFor(() => expect(screen.getByText("select n-root")).toBeInTheDocument());
+
+    fireEvent.keyDown(screen.getByLabelText("Map status"), { key: "p" });
+    expect(screen.queryByRole("button", { name: "Exit presentation" })).not.toBeInTheDocument();
+
+    const editable = document.createElement("div");
+    editable.setAttribute("contenteditable", "true");
+    const childSpan = document.createElement("span");
+    childSpan.textContent = "editable";
+    editable.appendChild(childSpan);
+    document.body.appendChild(editable);
+    fireEvent.keyDown(childSpan, { key: "p" });
+    editable.remove();
+    expect(screen.queryByRole("button", { name: "Exit presentation" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^synthesize$/i }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "p" });
+    expect(screen.queryByRole("button", { name: "Exit presentation" })).not.toBeInTheDocument();
+  });
+
+  it("ignores p before map data loads", async () => {
+    vi.mocked(api.getMap).mockReturnValue(new Promise<MapRecord>(() => undefined));
+    renderProject();
+    fireEvent.keyDown(window, { key: "p" });
+    expect(screen.getByRole("banner")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Exit presentation" })).not.toBeInTheDocument();
   });
 });

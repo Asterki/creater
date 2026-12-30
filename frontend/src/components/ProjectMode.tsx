@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { api, errorMessage } from "../api";
+import { isMainIdea } from "../lib/canvasPhysics";
 import { LINK_REL_LABELS } from "../lib/links";
 import {
   buildThinkingPrompt,
@@ -104,6 +105,7 @@ export function ProjectMode({
   const selectedIdsRef = useRef<Set<string>>(new Set());
   const [presentation, setPresentation] = useState(false);
   const exitPresentationRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [nodeDetail, setNodeDetail] = useState<NodeRecord | null>(null);
@@ -355,51 +357,37 @@ export function ProjectMode({
       if (isAvailable(id)) next.add(id);
     }
     const currentPrimary = selectedIdRef.current;
-    const primaryHiddenByCollapse =
-      currentPrimary !== null &&
-      hidden.has(currentPrimary) &&
-      byId.has(currentPrimary);
-    if (primaryHiddenByCollapse) {
-      const unchanged =
-        next.size === previous.size && [...next].every((id) => previous.has(id));
-      if (!unchanged) applySelection(next, currentPrimary);
-      return;
+    let nextPrimary = currentPrimary;
+    if (currentPrimary && isAvailable(currentPrimary)) {
+      next.add(currentPrimary);
+    } else if (currentPrimary) {
+      let resolved: string | null = null;
+      if (hidden.has(currentPrimary) && byId.has(currentPrimary)) {
+        const seen = new Set<string>([currentPrimary]);
+        let candidate = byId.get(currentPrimary)?.parent ?? null;
+        while (candidate && !seen.has(candidate)) {
+          seen.add(candidate);
+          if (isAvailable(candidate)) {
+            resolved = candidate;
+            break;
+          }
+          candidate = byId.get(candidate)?.parent ?? null;
+        }
+      }
+      if (resolved) {
+        next.add(resolved);
+        nextPrimary = resolved;
+      } else {
+        const remaining = Array.from(next);
+        nextPrimary = remaining.length ? remaining[remaining.length - 1] : null;
+      }
     }
-    if (currentPrimary && isAvailable(currentPrimary)) next.add(currentPrimary);
-    const available = Array.from(next);
-    const nextPrimary =
-      currentPrimary && isAvailable(currentPrimary)
-        ? currentPrimary
-        : (available[available.length - 1] ?? null);
     const unchanged =
       next.size === previous.size &&
       [...next].every((id) => previous.has(id)) &&
       nextPrimary === currentPrimary;
     if (!unchanged) applySelection(next, nextPrimary);
   }, [mapData, collapsedIds, graveyard, applySelection]);
-
-  useEffect(() => {
-    if (!mapData || !selectedId || collapsedIds.size === 0) return;
-    const hidden = hiddenDescendantIds(mapData.nodes, collapsedIds);
-    if (!hidden.has(selectedId)) return;
-    const byId = new Map(mapData.nodes.map((node) => [node.id, node]));
-    const seen = new Set<string>([selectedId]);
-    let candidate = byId.get(selectedId)?.parent ?? null;
-    while (candidate && !seen.has(candidate)) {
-      seen.add(candidate);
-      const node = byId.get(candidate);
-      if (
-        node &&
-        !hidden.has(candidate) &&
-        (graveyard || node.status !== "rejected")
-      ) {
-        selectNode(candidate);
-        return;
-      }
-      candidate = node?.parent ?? null;
-    }
-    selectNode(null);
-  }, [mapData, selectedId, collapsedIds, selectNode, graveyard]);
 
   useEffect(() => {
     if (!mapData || collapsedIds.size === 0) return;
@@ -508,14 +496,22 @@ export function ProjectMode({
   );
 
   useEffect(() => {
-    if (!presentation) return;
-    exitPresentationRef.current?.focus();
+    if (presentation) {
+      const active = document.activeElement;
+      previousFocusRef.current = active instanceof HTMLElement ? active : null;
+      exitPresentationRef.current?.focus();
+      return;
+    }
+    const previous = previousFocusRef.current;
+    previousFocusRef.current = null;
+    if (previous && previous.isConnected) previous.focus();
   }, [presentation]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       if (event.key.toLowerCase() !== "p") return;
+      if (!mapData) return;
       if (isTypingTarget(event.target)) return;
       if (shortcutBlocked || hasOpenDialog()) return;
       event.preventDefault();
@@ -523,7 +519,7 @@ export function ProjectMode({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [shortcutBlocked]);
+  }, [mapData, shortcutBlocked]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -732,7 +728,7 @@ export function ProjectMode({
     const skipped: string[] = [];
     for (const id of ids) {
       const node = mapData.nodes.find((item) => item.id === id);
-      if (!node || node.parent === null || parentIds.has(id)) {
+      if (!node || isMainIdea(node) || parentIds.has(id)) {
         skipped.push(id);
       } else {
         attempted.push(id);

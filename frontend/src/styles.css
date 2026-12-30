@@ -3744,10 +3744,13 @@ select {
   }
 }
 
-.top-bar[hidden],
-.side-panel[hidden],
-.side-panel.is-presentation-hidden {
+.top-bar[hidden] {
   display: none;
+}
+
+.side-panel.is-presentation-hidden {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .project-mode.is-presenting .graph-controls,
@@ -3757,6 +3760,10 @@ select {
 .project-mode.is-presenting .canvas-hint,
 .project-mode.is-presenting .empty-map {
   display: none;
+}
+
+.graph-viewport.is-presentation {
+  pointer-events: none;
 }
 
 .graph-viewport.is-presentation .graph-controls {
