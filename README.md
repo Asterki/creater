@@ -273,6 +273,43 @@ Data persists in `CREATER_DATA_DIR` on the host (point it at the dedicated Synct
 commits; attach a remote later for backup. See `docs/handoff/03-architecture.md` and
 `docs/handoff/06-build-acceptance.md` for deployment and milestone details.
 
+## Published image and releases
+
+Published images live at `ghcr.io/asterki/creater` (`linux/amd64` and `linux/arm64`):
+
+```sh
+docker pull ghcr.io/asterki/creater:latest
+docker run -d --name creater --restart unless-stopped \
+  -p 8770:8000 \
+  -v "$PWD/data:/data" \
+  -e CREATER_DATA=/data \
+  -e CREATER_PORT=8000 \
+  ghcr.io/asterki/creater:latest
+```
+
+Pin a release with `:v0.1.0` instead of `:latest`. The mounted data directory must
+be writable by uid `1001`; the image exposes `/healthz` on port `8000`. The GHCR
+package must be public for anonymous pulls (GitHub → Packages → `creater` →
+Package settings → Change visibility → Public); for a private package run
+`docker login ghcr.io` first.
+
+Releases are tag-driven:
+
+1. Bump `version` in `frontend/package.json`, commit, and tag with a matching
+   `vMAJOR.MINOR.PATCH` tag:
+   ```sh
+   git tag v0.1.0
+   git push origin main v0.1.0
+   ```
+2. `.github/workflows/release.yml` validates the tag against
+   `frontend/package.json`, runs the frontend and backend suites, pushes
+   `ghcr.io/asterki/creater:vX.Y.Z` plus `:latest` (stable tags only), and
+   creates the GitHub Release with generated notes.
+3. `.github/workflows/ci.yml` runs the same checks on pushes to `main` and pull
+   requests. `.drone.yml` mirrors the checks and tag image publish; configure
+   Drone secrets `ghcr_username` (GitHub username) and `ghcr_token` (a PAT with
+   `write:packages`) if you use the Drone pipeline for releases as well.
+
 ## Search and rediscovery
 
 - **Cross-map search** — **Search** in the landing header opens the Search page.
